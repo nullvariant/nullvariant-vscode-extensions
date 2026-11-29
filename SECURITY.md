@@ -71,7 +71,7 @@ This repository contains VS Code extensions with the following security measures
 - **License & Vulnerability Scanning**: [FOSSA](https://app.fossa.com/) runs license compliance, dependency quality, and security analysis on every commit (GitHub App integration)
 - **Secret Detection**: [Gitleaks](https://github.com/gitleaks/gitleaks) scans for hardcoded secrets in both CI (`security.yml`) and pre-commit hooks (`.pre-commit-config.yaml`)
 - **Runtime Security Monitoring**: [StepSecurity Harden-Runner](https://github.com/step-security/harden-runner) monitors all workflow runs for suspicious network egress, file access, and process execution
-- **Branch Protection**: Main branch requires PR approval (1 reviewer minimum), the `build` checks on Ubuntu, Windows, and macOS, and signed commits. nullvariant-justice[bot] approves pull requests from branches of this repository after CI passes (solo-developer workflow for [OpenSSF Scorecard](https://securityscorecards.dev/) compliance); pull requests from forks are not auto-approved. Dependency bot pull requests are approved after a safety review of the update, which may happen before CI finishes. Approval alone does not merge anything: the required checks still have to pass. Enforced by [Allstar](https://github.com/ossf/allstar/)
+- **Branch Protection**: Main branch requires PR approval (1 reviewer minimum), the `build` checks on Ubuntu, Windows, and macOS, and signed commits. nullvariant-justice[bot] approves pull requests from branches of this repository after CI passes (solo-developer workflow for [OpenSSF Scorecard](https://securityscorecards.dev/) compliance); pull requests from forks are not auto-approved. Dependency bot pull requests (Dependabot and Renovate, by account id) are approved only on the verdict of a safety review of the update: the review reads the manifests of the commit and says approve, security, warn, block or manual (something it cannot interpret, such as a change of `pnpm-workspace.yaml` or an override that is not a plain package name, is left to a person), and it checks the lockfile (`pnpm-lock.yaml`, lockfileVersion 9.0) for the blocked packages: a version of one that the resolution newly holds, or moves to, is a block, however the manifests are written, and a lockfile it cannot read or understand is left to a person. It may approve before CI finishes, and after CI the approval is given only when the review judged the very commit CI passed on, against the base the pull request still has, and said approve or security: the verdict is read from the comment of `nullvariant-justice[bot]`, which opens with a mark naming the commit, the base the rules were read at and the verdict, and a comment of any other account, a mark for another commit, or a mark made against another base does not count. Just before either approval the pull request is read again, and if its head or its base moved nothing is approved. A dependency bot pull request that the review did not reach (it changes no `package.json`, `pnpm-lock.yaml` or `pnpm-workspace.yaml`, where each is a file of exactly that name) is not approved. Approval alone does not merge anything: the required checks still have to pass. Enforced by [Allstar](https://github.com/ossf/allstar/)
 
 ## Security Testing
 
@@ -95,8 +95,8 @@ This section documents all secrets used in CI/CD workflows. Publishing and deplo
 
 1. A pull request that bumps the version in `extensions/git-id-switcher/package.json` is merged to `main`.
 2. `auto-tag.yml` gets a one-hour installation token from the `git-id-switcher-release-tagger` GitHub App and pushes the tag `git-id-switcher-v<version>`.
-3. `publish.yml` calls the reusable workflow `build-vsix.yml`, which holds no publishing credential. Its `build` job checks the version and that the tag commit is on `main`, builds the VSIX, scans the extension directory with Trivy, generates the SBOM, and records the VSIX's SHA-256, without an OIDC token. Its `sign` job runs no code from the repository: it checks the VSIX against the recorded SHA-256, then signs it with Cosign and attests the SBOM and the build provenance.
-4. The publish jobs (`github-release`, `marketplace`, `open-vsx`, `docs`) wait for the repository owner's approval of the `production` environment. The `marketplace` and `open-vsx` jobs run only when the repository variables `PUBLISH_TO_MARKETPLACE` and `PUBLISH_TO_OPENVSX` are `true`. All four jobs use the same environment, but each publishing step passes only its own destination's credential, and the jobs that ship the VSIX check it against the recorded SHA-256 and verify its build provenance before publishing.
+3. `publish.yml` calls the reusable workflow `build-vsix.yml`, which holds no publishing credential. Its `build` job checks the version and that the tag commit is on `main`, builds the VSIX, scans the extension directory with Trivy, generates the analyzed SBOM from the VSIX and the build SBOM with Syft, and records the SHA-256 of the VSIX and of both SBOMs, without an OIDC token. Its `sign` job runs no code from the repository: it checks the VSIX and the SBOMs against the recorded SHA-256, then signs the VSIX with Cosign and attests the two SBOMs and the build provenance.
+4. The publish jobs (`github-release`, `marketplace`, `open-vsx`, `docs`) wait for the repository owner's approval of the `production` environment. The `marketplace` and `open-vsx` jobs run only when the repository variables `PUBLISH_TO_MARKETPLACE` and `PUBLISH_TO_OPENVSX` are `true`. All four jobs use the same environment, but each publishing step passes only its own destination's credential, and the jobs that ship the VSIX check the VSIX and both SBOMs against the recorded SHA-256 and verify the build provenance, the two SBOM attestations and the Cosign signature before publishing.
 
 ### Build Provenance
 
@@ -105,7 +105,7 @@ Starting with version 0.19.9, each release VSIX carries build provenance that me
 - The provenance is signed by the reusable workflow `.github/workflows/build-vsix.yml`, not by `publish.yml`, which calls it. The signature names `build-vsix.yml` as the signer, and the caller cannot add steps to it.
 - `build-vsix.yml` builds and attests the VSIX in separate jobs. The build job has no OIDC permission. The signing job does not check out the repository or run its build or dependency scripts, and signs only the VSIX whose SHA-256 the build job recorded.
 - The provenance is generated on GitHub-hosted runners and signed through Sigstore with the GitHub Actions OIDC token; no signing key is stored in the repository or its secrets.
-- Before publishing, the `github-release`, `marketplace` and `open-vsx` jobs verify the provenance: it must be signed by `build-vsix.yml`, for the release tag and its commit, on a GitHub-hosted runner. A release whose provenance does not match is not published.
+- Before publishing, the `github-release`, `marketplace` and `open-vsx` jobs verify the provenance, the two SBOM attestations and the Cosign signature: each must be signed by `build-vsix.yml`, for the release tag and its commit (the Cosign certificate names the workflow and the ref), and the attestations on a GitHub-hosted runner. A release for which any of them does not match is not published.
 
 To verify a release yourself (the example checks the tag; the publish jobs also check the commit):
 
@@ -118,6 +118,31 @@ gh attestation verify git-id-switcher-<version>.vsix \
 ```
 
 Releases 0.10.35 through 0.19.8 were attested by `publish.yml`. To verify one of them, use `--signer-workflow nullvariant/nullvariant-vscode-extensions/.github/workflows/publish.yml` instead.
+
+The Cosign signature of the VSIX follows the same rule. Its Fulcio certificate names the reusable workflow and the ref it ran at (`https://github.com/nullvariant/nullvariant-vscode-extensions/.github/workflows/build-vsix.yml@refs/tags/git-id-switcher-v<version>`), and the command in the [README](README.md#verify-vsix-signature-cosign) checks that identity exactly, so the signature of a release rehearsal or of any other ref is refused.
+
+### SBOMs
+
+Each release VSIX carries two CycloneDX SBOMs, both attested on the VSIX, and the predicate type of the attestation tells them apart. A failed attestation fails the release build.
+
+| Asset                                              | Kind     | What it lists                                                                                                                                       | `metadata.lifecycles` | Predicate type                                       |
+| -------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------- |
+| `git-id-switcher-<version>.analyzed-sbom.cdx.json` | Analyzed | What is in the VSIX: one file component with its SHA-256 for every entry, and no library component, because the extension ships no third-party code | `post-build`          | `https://cyclonedx.org/bom`                          |
+| `git-id-switcher-<version>.build-sbom.cdx.json`    | Build    | The tools that built the VSIX: every dependency of the pnpm lockfile and the GitHub Actions the workflows use                                       | `build`               | `https://variant.fit/attestation/cyclonedx-build/v1` |
+
+The kinds are those of CISA's "Types of Software Bill of Materials (SBOM)". Analyzed: "SBOM generated through analysis of artifacts (e.g., executables, packages, containers, and virtual machine images) after its build". Build: "SBOM generated as part of the process of building the software to create a releasable artifact". CycloneDX defines `post-build` as "information obtained after a build process has completed and the resulting components(s) are available for further analysis", and `build` as "information obtained during a build process where component inventory is available for use. The precise versions of resolved components are usually available at this time". The asset names end in `.cdx.json`, which the CycloneDX specification recognizes: "files that match the glob pattern below are also recognized: `*.cdx.json` for JSON encoded CycloneDX BOM files".
+
+- The analyzed SBOM is made from the VSIX, and only for a VSIX that holds exactly the entries the contents check expects. The name, version, publisher, license and repository it states are read from the `package.json` inside that VSIX, the file whose digest the BOM carries, and the release workflow requires the version to be the release's. The same VSIX always yields the same file: it has no timestamp, and its serial number is the UUIDv5 (RFC 9562) of the VSIX's SHA-256 in a namespace of this project. Its predicate type is the in-toto CycloneDX type, which names the BOM of what the subject holds.
+- The build SBOM is made with Syft (a pinned version and SHA-256) from the repository at the release commit, with the phase added. Its predicate type is this project's own, so that a tool that reads the standard type never takes the build tools for the contents of the package.
+- The type `https://variant.fit/attestation/cyclonedx-build/v1` means: the predicate is a CycloneDX BOM, of any version of the CycloneDX specification, that lists the tools that built the subject, with `metadata.lifecycles` set to `build`. The URI names that meaning and is not a page to open. It is never changed: a change of the meaning gets a new type with a new version segment (`/v2`), and `/v1` keeps the meaning it has.
+
+To verify them, run the command in the [README](README.md#verify-the-sbom-attestations-github-cli) once for each predicate type. The publish jobs run the same verification, and also check the commit.
+
+### Release Rehearsal
+
+`release-rehearsal.yml` runs the release build, `build-vsix.yml` with its input `rehearsal` set, on the commit at hand, without publishing anything. It runs when a pull request changes the release path, every week, and by hand. For a pull request from a fork it does not run the signing job, which needs an OIDC token.
+
+A rehearsal cannot pass as a release. It never runs on a tag, what it signs carries the ref of the rehearsal run, and the publish jobs accept only the release tag's ref. The rehearsal's last job checks this: with the arguments of a release, the provenance, the two SBOM attestations and the Cosign signature of the rehearsal are refused; with their own ref, they are accepted. It also checks that each of the two SBOM attestations is selected by its own predicate type and holds the BOM of its own lifecycle phase.
 
 ### Repository Secrets
 
@@ -146,21 +171,21 @@ The two Cloudflare secrets hold the same values in `production` and `docs-deploy
 
 ### GitHub App Secrets (6 bots × 2 secrets each)
 
-| Bot     | Secrets                                     | Used In         |
-| ------- | ------------------------------------------- | --------------- |
-| Justice | JUSTICE_BOT_APP_ID, JUSTICE_BOT_PRIVATE_KEY | justice-bot.yml |
-| Luna    | LUNA_BOT_APP_ID, LUNA_BOT_PRIVATE_KEY       | luna-bot.yml    |
-| Slow    | SLOW_BOT_APP_ID, SLOW_BOT_PRIVATE_KEY       | slow-bot.yml    |
-| Blaze   | BLAZE_BOT_APP_ID, BLAZE_BOT_PRIVATE_KEY     | blaze-bot.yml   |
-| Ciel    | CIEL_BOT_APP_ID, CIEL_BOT_PRIVATE_KEY       | ciel-bot.yml    |
-| Mimi    | MIMI_BOT_APP_ID, MIMI_BOT_PRIVATE_KEY       | mimi-bot.yml    |
+| Bot     | Secrets                                        | Used In         |
+| ------- | ---------------------------------------------- | --------------- |
+| Justice | JUSTICE_BOT_CLIENT_ID, JUSTICE_BOT_PRIVATE_KEY | justice-bot.yml |
+| Luna    | LUNA_BOT_CLIENT_ID, LUNA_BOT_PRIVATE_KEY       | luna-bot.yml    |
+| Slow    | SLOW_BOT_CLIENT_ID, SLOW_BOT_PRIVATE_KEY       | slow-bot.yml    |
+| Blaze   | BLAZE_BOT_CLIENT_ID, BLAZE_BOT_PRIVATE_KEY     | blaze-bot.yml   |
+| Ciel    | CIEL_BOT_CLIENT_ID, CIEL_BOT_PRIVATE_KEY       | ciel-bot.yml    |
+| Mimi    | MIMI_BOT_CLIENT_ID, MIMI_BOT_PRIVATE_KEY       | mimi-bot.yml    |
 
 **Security Notes for GitHub Apps**:
 
 - Private Keys do not expire, but annual rotation is recommended
-- APP_IDs and Client IDs are public identifiers (low sensitivity)
+- Client IDs are public identifiers (low sensitivity)
 - Private Keys are high sensitivity - treat as passwords
-- The six bots have Contents and Pull requests (read and write) and no Workflows, Actions, or Administration permission. They use these to open pull requests from their own branches and to comment on, or in Justice's case approve, pull requests. None of them can bypass the `main` branch rules
+- The six bots have Contents and Pull requests (read and write) and Metadata (read), and no Workflows, Actions, or Administration permission. Each of the six Apps is installed on all of the account's repositories, a wider scope than the release tagging App, which is installed on this repository only. Each job asks its installation token for only what it needs: the review and approval jobs ask for Contents (read) and Pull requests (write), and the one job that opens a pull request from its own branch, started by hand, asks for Contents (write) and Pull requests (write). They comment on, or in Justice's case approve, pull requests. None of them can bypass the `main` branch rules. Mimi's App also has Checks (read), which its review job asks for to read the check runs
 - The release tagging App has Contents (read and write) only, is installed on this repository only, and has no webhook
 
 ### Environment Protection

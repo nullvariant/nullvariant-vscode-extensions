@@ -1,0 +1,40 @@
+name: Gate the CI approval on Justice's dependency verdict
+description: >
+  The pull request of a dependency bot may be approved after CI only when Justice's dependency
+  review judged the very commit CI passed on and its verdict is approve or security. The verdict is
+  read from the comment nullvariant-justice[bot] leaves, which carries a mark naming the commit and
+  the verdict. The pull request of anyone else passes the gate unchanged. ci-gate.sh holds the check.
+
+inputs:
+  pr-number:
+    description: Number of the pull request
+    required: true
+  tested-sha:
+    description: The commit CI passed on
+    required: true
+  token:
+    description: Token that reads the pull request and its comments
+    required: true
+
+outputs:
+  may_approve:
+    description: "true when the approval may be given, otherwise false"
+    value: ${{ steps.gate.outputs.may_approve }}
+  reason:
+    description: Why
+    value: ${{ steps.gate.outputs.reason }}
+  base_sha:
+    description: The base the verdicts were checked against (empty unless a dependency bot's pull request may be approved)
+    value: ${{ steps.gate.outputs.base_sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read Justice's verdict for the commit
+      id: gate
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        TESTED_SHA: ${{ inputs.tested-sha }}
+      run: bash "${GITHUB_ACTION_PATH}/ci-gate.sh" "$PR_NUMBER" "$TESTED_SHA"

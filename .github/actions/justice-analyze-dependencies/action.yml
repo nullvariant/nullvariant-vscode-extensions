@@ -1,0 +1,41 @@
+name: Justice analysis of dependency changes
+description: >
+  Review the dependency changes of a pull request against the rules of the base commit (blocked
+  packages, blocked field changes, major version bumps), reading everything from one base and head
+  pair of commits. A request that fails fails the step, so nothing is approved after it. analyze.sh
+  holds the review.
+
+inputs:
+  pr-number:
+    description: Number of the pull request
+    required: true
+  base-sha:
+    description: The base commit the rules and the manifests are read at
+    required: true
+  head-sha:
+    description: The head commit the changes are read at
+    required: true
+  token:
+    description: Token that reads the repository and the pull request
+    required: true
+
+outputs:
+  should_comment:
+    description: "true when there is a verdict to post, false when no package.json changed"
+    value: ${{ steps.analyze.outputs.should_comment }}
+  verdict:
+    description: "approve, warn, security, manual (a person must look: something could not be interpreted) or block"
+    value: ${{ steps.analyze.outputs.verdict }}
+
+runs:
+  using: composite
+  steps:
+    - name: Analyze the changes
+      id: analyze
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+      run: bash "${GITHUB_ACTION_PATH}/analyze.sh"

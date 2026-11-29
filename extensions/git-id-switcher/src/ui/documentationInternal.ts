@@ -30,10 +30,10 @@ import { isHrefAllowed } from './htmlTemplates/linkIntercept';
  * Unknown paths or hash mismatches result in content rejection.
  */
 export const DOCUMENT_HASHES: Record<string, string> = {
-  'AGENTS.md': 'e1157a3cbfb56f36fe413cac44bdda54b82439b51c1e39d6dc3ecc9843369d94',
+  'AGENTS.md': 'a5a9072ece97ba17e23eca254eb313e277bc3c63d6abfc453660f578a8cd3b9a',
   'CODE_OF_CONDUCT.md': '695c8778607f00db378b29c51b82bb85d10e6c5a772924b1d42b97bcc4d5f1f6',
   'CONTRIBUTING.md': '52efe18df39f6a8798a35607781e4c10c4e26f7ba7b9a7d87b060c58a232424e',
-  'extensions/git-id-switcher/CHANGELOG.md': 'ea99440119e35bddb1e8ecfacdc5d9f79aabf6414e725300b3047d38fcbb9432',
+  'extensions/git-id-switcher/CHANGELOG.md': 'd907109eed123f417cdd7b1a3df17a6becf8816de6cec989884abe36c5daeb9d',
   'extensions/git-id-switcher/docs/ARCHITECTURE.md': 'da0082027a9293b15dbf08b7398335ee0c7571cd6b2e2e4dead611078b1cdb10',
   'extensions/git-id-switcher/docs/CONTRIBUTING.md': '7d6ad2bc4d8c838790754cb9df848cb65f9fdce7e1a13e5c965b83a3d5b6378c',
   'extensions/git-id-switcher/docs/DESIGN_PHILOSOPHY.md': 'a80efebdc4249bf96d416932368a9206622ce0ab56a706a0db1d4ccc33c9d410',
@@ -64,13 +64,13 @@ export const DOCUMENT_HASHES: Record<string, string> = {
   'extensions/git-id-switcher/docs/i18n/zh-CN/README.md': 'f25a95cab98cd96f22a30fba432f9c82c142db8ba88a48e8ada5084d2812e4d4',
   'extensions/git-id-switcher/docs/i18n/zh-TW/README.md': '03316a1b68da91fba4a7bb24287bb5420ac9cb3e92466df92cc98185ebb22276',
   'extensions/git-id-switcher/docs/LANGUAGES.md': 'da50222843094479fd826837038dd62d619ecbc87d67f0b2c299973587abe8e9',
-  'extensions/git-id-switcher/docs/THREAT_MODEL.md': '1594c5ffec63c72f0c839d26e17603a2105a13edc0ffeccfdf8e29b8ed6855cd',
+  'extensions/git-id-switcher/docs/THREAT_MODEL.md': '6848b8c7c1021d3facabdd7c06698cf9c6e3247af62b779a6b52635a5f805826',
   'extensions/git-id-switcher/LICENSE': 'e2383295422577622666fa2ff00e5f03abd8f2772d74cca5d5443020ab23d03d',
   'extensions/git-id-switcher/README.md': 'bcb6891eeefc71215c5b12dfa8fe3b7e521b152c4fcfcee3971f57f98da9a8b0',
   'GOVERNANCE.md': '806cf32ec9fe9fd964a782927f8eaa7696d408c42d31f554eebd6755bd911c71',
   'LICENSE': 'e2383295422577622666fa2ff00e5f03abd8f2772d74cca5d5443020ab23d03d',
-  'README.md': 'b669cfc9c0f45728ac1ba1095976e93cc680690c91558d565c0a7cf53e62b771',
-  'SECURITY.md': '9ee5ad14a5b61dbbcb6db86c9c1f5d60e9a85872c7adbfdf0595060e0c639d26',
+  'README.md': '3af0c82445dc7c901dbc14c181b50b4914fec45d176477acbe39dc5f76237e22',
+  'SECURITY.md': '090644368bd9d9de769906a4280702dd7fb114cfcdab53e90ef620363bb3b336',
 };
 
 /** Supported locales for documentation */

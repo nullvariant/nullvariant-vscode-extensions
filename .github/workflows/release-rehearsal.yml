@@ -1,0 +1,123 @@
+name: Release Rehearsal
+
+# Runs the release build (build-vsix.yml: build, check, scan, SBOMs, signature,
+# provenance) on the commit at hand and verifies what it made the way the publish
+# jobs do, without publishing anything. It runs when a change touches the release
+# path, once a week, and by hand, so that the path is known to work before a
+# release needs it.
+#
+# A rehearsal cannot pass as a release. build-vsix.yml takes `rehearsal: true` only
+# from this file (it checks the workflow that started it), never runs it on a tag,
+# and the signatures it makes carry the ref of this run (a pull request, main). The
+# publish jobs accept only the release tag's ref (the attestations by `--source-ref`,
+# the Cosign signature by the identity of its certificate, which names the workflow
+# and the ref it ran at), and the `verify` job below checks that refusal: with the
+# ref of a release, each of the four verifications is refused; with their own ref,
+# they pass.
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/build-vsix.yml
+      - .github/workflows/publish.yml
+      - .github/workflows/auto-tag.yml
+      - .github/workflows/release-rehearsal.yml
+      - .github/actions/verified-vsix/**
+      - extensions/git-id-switcher/package.json
+      - extensions/git-id-switcher/scripts/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # A pull request from a fork gets no OIDC token and cannot create attestations, so the
+    # signing job cannot run for it. It still gets ci.yml (a clean package and its check)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: $/.github/workflows/build-vsix.yml
+    with:
+      rehearsal: true
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+  verify:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      # The list is the one every job of the release path uses (see publish.yml). Narrowing it
+      # needs a recording of the destinations this job reaches (Harden Runner in audit mode)
+      - name: Harden Runner
+        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.cloudflare.com:443
+            api.github.com:443
+            fulcio.sigstore.dev:443
+            ghcr.io:443
+            github.com:443
+            marketplace.visualstudio.com:443
+            oauth2.sigstore.dev:443
+            objects.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            open-vsx.org:443
+            pkg-containers.githubusercontent.com:443
+            registry.npmjs.org:443
+            rekor.sigstore.dev:443
+            timestamp.sigstore.dev:443
+            tuf-repo-cdn.sigstore.dev:443
+            tuf-repo.github.com:443
+            uploads.github.com:443
+
+      # The action the publish jobs run, here for the ref of this run: the digests, the
+      # provenance, both SBOM attestations and the Cosign signature must all pass
+      - name: Get verified VSIX
+        id: vsix
+        uses: $/.github/actions/verified-vsix
+        with:
+          version: ${{ needs.build.outputs.version }}
+          vsix-sha256: ${{ needs.build.outputs.vsix-sha256 }}
+          analyzed-sbom-sha256: ${{ needs.build.outputs.analyzed-sbom-sha256 }}
+          build-sbom-sha256: ${{ needs.build.outputs.build-sbom-sha256 }}
+          artifact-id: ${{ needs.build.outputs.artifact-id }}
+          source-ref: ${{ github.ref }}
+
+      # The two SBOM attestations are on the same VSIX, and only the predicate type tells them
+      # apart. Counting only the attestations of this run, so that an earlier run of the same
+      # commit does not count, each type must select a BOM of its own lifecycle phase
+      - name: Check that the SBOM attestations of this run are told apart by predicate type
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VSIX: ${{ steps.vsix.outputs.vsix }}
+          VERIFY_SCRIPT: ${{ steps.vsix.outputs.verify-script }}
+          SOURCE_REF: ${{ github.ref }}
+          EXPECTED_RUN_URI_PREFIX: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/
+        run: |
+          bash "$VERIFY_SCRIPT" analyzed-sbom "$SOURCE_REF"
+          bash "$VERIFY_SCRIPT" build-sbom "$SOURCE_REF"
+
+      # The same script with the one argument that makes a release, the release tag's ref: each
+      # verification must be refused for the ref or the identity (exit status 3), and for no
+      # other reason
+      - name: Check that the rehearsal is refused as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VSIX: ${{ steps.vsix.outputs.vsix }}
+          VERIFY_SCRIPT: ${{ steps.vsix.outputs.verify-script }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bash "$VERIFY_SCRIPT" expect-refusal "refs/tags/git-id-switcher-v${VERSION}"

@@ -1,0 +1,37 @@
+name: Verify dependency bot pull request
+description: >
+  Check through the API, by account id, that a pull request and the author of every one of its
+  commits are a dependency bot (Dependabot or Renovate), and report the head commit that was
+  checked, which must be the head the event named. Anything that cannot be checked is not a
+  bot's. verify.sh holds the check.
+
+inputs:
+  pr-number:
+    description: Number of the pull request
+    required: true
+  event-head-sha:
+    description: The head commit of the pull request in the event, which the workflow analyzes
+    required: true
+  token:
+    description: Token that reads the pull request
+    required: true
+
+outputs:
+  is_bot:
+    description: "true when the pull request and all its commits are a dependency bot's, otherwise false"
+    value: ${{ steps.check.outputs.is_bot }}
+  head_sha:
+    description: The head commit that was checked, the event's (empty unless is_bot is true)
+    value: ${{ steps.check.outputs.head_sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the pull request and its commits
+      id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        EVENT_HEAD_SHA: ${{ inputs.event-head-sha }}
+      run: bash "${GITHUB_ACTION_PATH}/verify.sh" "$PR_NUMBER" "$EVENT_HEAD_SHA"

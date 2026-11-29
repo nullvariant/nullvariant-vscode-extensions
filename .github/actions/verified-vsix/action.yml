@@ -1,24 +1,38 @@
 name: Verified VSIX
 description: >
-  Download the release assets built by the build job, check that the VSIX is
-  the exact file the build job recorded before the production approval, and
-  verify that its build provenance was signed by build-vsix.yml for this tag.
+  Download the release assets built by the build job, check the VSIX and the two SBOMs
+  against the SHA-256 the build job recorded, then verify, for the given source ref, the
+  build provenance, the analyzed SBOM attestation, the build SBOM attestation and the Cosign
+  signature (verify.sh). The ref is an input: the release tag for a release, the ref of the
+  run for a rehearsal. The commit is the one this run is for (github.sha).
 
 inputs:
   version:
     description: Extension version (MAJOR.MINOR.PATCH, already validated by the build job)
     required: true
-  sha256:
+  vsix-sha256:
     description: SHA-256 of the VSIX recorded by the build job
+    required: true
+  analyzed-sbom-sha256:
+    description: SHA-256 of the analyzed SBOM recorded by the build job
+    required: true
+  build-sbom-sha256:
+    description: SHA-256 of the build SBOM recorded by the build job
     required: true
   artifact-id:
     description: ID of the release-assets artifact uploaded by the build job
+    required: true
+  source-ref:
+    description: The ref the VSIX was built for, which the attestations and the signature must name
     required: true
 
 outputs:
   vsix:
     description: Path to the verified VSIX
     value: ${{ steps.verify.outputs.vsix }}
+  verify-script:
+    description: Path to the script that ran the verifications, to run it again with other arguments
+    value: ${{ steps.locate.outputs.verify-script }}
 
 runs:
   using: composite
@@ -31,38 +45,43 @@ runs:
         # Extract straight into path; by-ID downloads otherwise add a subdirectory
         merge-multiple: true
 
-    - name: Verify VSIX digest
+    - name: Verify VSIX and SBOM digests
       id: verify
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-        EXPECTED_SHA256: ${{ inputs.sha256 }}
+        EXPECTED_VSIX_SHA256: ${{ inputs.vsix-sha256 }}
+        EXPECTED_ANALYZED_SBOM_SHA256: ${{ inputs.analyzed-sbom-sha256 }}
+        EXPECTED_BUILD_SBOM_SHA256: ${{ inputs.build-sbom-sha256 }}
       run: |
+        check_digest() {
+          actual=$(sha256sum "$1" | cut -d' ' -f1)
+          if [ "$actual" != "$2" ]; then
+            echo "::error::$1 does not match the digest the build job recorded"
+            exit 1
+          fi
+        }
         vsix="release-assets/git-id-switcher-${VERSION}.vsix"
-        actual=$(sha256sum "$vsix" | cut -d' ' -f1)
-        if [ "$actual" != "$EXPECTED_SHA256" ]; then
-          echo "::error::VSIX digest does not match the build job"
-          exit 1
-        fi
+        check_digest "$vsix" "$EXPECTED_VSIX_SHA256"
+        check_digest "release-assets/git-id-switcher-${VERSION}.analyzed-sbom.cdx.json" "$EXPECTED_ANALYZED_SBOM_SHA256"
+        check_digest "release-assets/git-id-switcher-${VERSION}.build-sbom.cdx.json" "$EXPECTED_BUILD_SBOM_SHA256"
         echo "vsix=$vsix" >> "$GITHUB_OUTPUT"
 
-    # SECURITY: the provenance bundle shipped with the release must have been
-    # signed by the reusable build workflow, for this tag and this commit, on a
-    # GitHub-hosted runner. Nothing is published unless it matches the VSIX.
-    - name: Verify build provenance
+    - name: Locate the verification script
+      id: locate
+      shell: bash
+      run: echo "verify-script=${GITHUB_ACTION_PATH}/verify.sh" >> "$GITHUB_OUTPUT"
+
+    - name: Install Cosign
+      uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+    # SECURITY: the provenance, both SBOM attestations and the Cosign signature must have been
+    # made by the reusable build workflow, for this ref and this commit, on a GitHub-hosted
+    # runner. Nothing is published unless all four match the VSIX.
+    - name: Verify provenance, SBOM attestations and signature
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         VSIX: ${{ steps.verify.outputs.vsix }}
-        REPOSITORY: ${{ github.repository }}
-        SOURCE_REF: ${{ github.ref }}
-        SOURCE_DIGEST: ${{ github.sha }}
-      run: |
-        gh attestation verify "$VSIX" \
-          --repo "$REPOSITORY" \
-          --bundle "${VSIX}.intoto.jsonl" \
-          --signer-workflow "${REPOSITORY}/.github/workflows/build-vsix.yml" \
-          --source-ref "$SOURCE_REF" \
-          --source-digest "$SOURCE_DIGEST" \
-          --cert-oidc-issuer https://token.actions.githubusercontent.com \
-          --deny-self-hosted-runners
+        SOURCE_REF: ${{ inputs.source-ref }}
+      run: bash "${GITHUB_ACTION_PATH}/verify.sh" all "$SOURCE_REF"

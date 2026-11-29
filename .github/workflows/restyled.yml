@@ -27,6 +27,7 @@ jobs:
           # to prevent potential injection attacks via malicious branch names.
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup branch for commits
         env:

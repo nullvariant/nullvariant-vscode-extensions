@@ -184,12 +184,13 @@ Releases start from a version bump; release tags are never pushed by hand:
 
 Every release includes cryptographic verification artifacts:
 
-| Artifact              | Description                                                  |
-| --------------------- | ------------------------------------------------------------ |
-| `*.vsix`              | The extension package                                        |
-| `*.vsix.intoto.jsonl` | Build provenance (SLSA v1.0 Build Level 3 from 0.19.9)       |
-| `*.vsix.bundle`       | Cosign keyless signature (Sigstore)                          |
-| `sbom-cyclonedx.json` | CycloneDX SBOM (attested when the attestation step succeeds) |
+| Artifact                   | Description                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------------- |
+| `*.vsix`                   | The extension package                                                               |
+| `*.vsix.intoto.jsonl`      | Build provenance (SLSA v1.0 Build Level 3 from 0.19.9)                              |
+| `*.vsix.bundle`            | Cosign keyless signature (Sigstore)                                                 |
+| `*.analyzed-sbom.cdx.json` | Analyzed SBOM, from the VSIX (see [SECURITY.md](SECURITY.md#sboms))                 |
+| `*.build-sbom.cdx.json`    | Build SBOM, of the tools that built the VSIX (see [SECURITY.md](SECURITY.md#sboms)) |
 
 ### Verify VSIX signature (Cosign)
 
@@ -197,9 +198,11 @@ Every release includes cryptographic verification artifacts:
 # Download the VSIX and its .bundle from the GitHub Release, then:
 cosign verify-blob git-id-switcher-<version>.vsix \
   --bundle git-id-switcher-<version>.vsix.bundle \
-  --certificate-identity-regexp="https://github.com/nullvariant/nullvariant-vscode-extensions/" \
+  --certificate-identity="https://github.com/nullvariant/nullvariant-vscode-extensions/.github/workflows/build-vsix.yml@refs/tags/git-id-switcher-v<version>" \
   --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
 ```
+
+The identity is the release workflow at the release tag, checked exactly (see [SECURITY.md](SECURITY.md#build-provenance)). Releases before 0.19.9 were signed by `publish.yml`: use `https://github.com/nullvariant/nullvariant-vscode-extensions/.github/workflows/publish.yml@refs/tags/git-id-switcher-v<version>` as the identity.
 
 ### Verify SLSA provenance (GitHub CLI)
 
@@ -213,12 +216,14 @@ gh attestation verify git-id-switcher-<version>.vsix \
 
 For releases starting with 0.19.9, the provenance is signed by the reusable build workflow, and the release is published only after this check passes. See [SECURITY.md](SECURITY.md#build-provenance) for how this meets SLSA v1.0 Build Level 3. Releases 0.10.35 through 0.19.8 were attested by `publish.yml`; use `--signer-workflow nullvariant/nullvariant-vscode-extensions/.github/workflows/publish.yml` for them.
 
-### Verify SBOM attestation (GitHub CLI)
+### Verify the SBOM attestations (GitHub CLI)
+
+The two SBOMs are attested on the VSIX under different predicate types (see [SECURITY.md](SECURITY.md#sboms) for what each type means). Run the command once for each type:
 
 ```bash
 gh attestation verify git-id-switcher-<version>.vsix \
   --repo nullvariant/nullvariant-vscode-extensions \
-  --predicate-type https://cyclonedx.org/bom \
+  --predicate-type <https://cyclonedx.org/bom | https://variant.fit/attestation/cyclonedx-build/v1> \
   --signer-workflow nullvariant/nullvariant-vscode-extensions/.github/workflows/build-vsix.yml \
   --source-ref refs/tags/git-id-switcher-v<version> \
   --deny-self-hosted-runners

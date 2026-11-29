@@ -82,7 +82,7 @@ jobs:
             ! -path "${EXT_PATH}/node_modules/*" \
             ! -path "${EXT_PATH}/out/*" \
             ! -path "${EXT_PATH}/.vscode-test/*" | while read -r doc_file; do
-            relative_path="${doc_file#${EXT_PATH}/}"
+            relative_path="${doc_file#"${EXT_PATH}"/}"
             echo "Deploying ${relative_path}..."
             pnpm dlx wrangler@4.54.0 r2 object put "${R2_BASE}/${EXT_PATH}/${relative_path}" \
               --file "$doc_file" \

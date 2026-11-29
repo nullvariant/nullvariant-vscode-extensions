@@ -207,8 +207,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # The action's repository is archived. Its replacement is Semgrep's container image, which
+      # changes how the rule packs are fetched and how results are reported, so the action stays
+      # until that is changed deliberately.
       - name: Run Semgrep
-        uses: semgrep/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1 (v0.58.0, verified 2026-03-17)
+        uses: semgrep/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1 (v0.58.0, verified 2026-03-17) # zizmor: ignore[archived-uses]
         with:
           config: >-
             p/typescript

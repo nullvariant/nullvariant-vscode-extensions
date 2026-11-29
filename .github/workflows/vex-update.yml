@@ -24,6 +24,8 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
@@ -151,6 +153,7 @@ jobs:
         if: steps.generate.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CVE_COUNT: ${{ steps.generate.outputs.cve_count }}
         run: |
           BRANCH="automated/vex-update-$(date +%Y%m%d)"
 
@@ -176,9 +179,11 @@ jobs:
           COMMITEOF
           )"
 
-          git push origin "$BRANCH"
+          # The token goes to this one push as a header, the way actions/checkout would write it
+          # into the git config, and is not left in the job
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" \
+            push origin "$BRANCH"
 
-          CVE_COUNT="${{ steps.generate.outputs.cve_count }}"
           gh pr create \
             --title "chore: update VEX document ($CVE_COUNT CVEs assessed)" \
             --body "$(cat <<'PREOF'

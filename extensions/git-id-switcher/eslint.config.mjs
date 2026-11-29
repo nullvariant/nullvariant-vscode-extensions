@@ -108,7 +108,7 @@ export default [
   },
   {
     // Test helpers (fixtures, test data) follow the same rules as the tests
-    files: ["**/*.test.ts", "**/test/helpers/*.ts"],
+    files: ["**/*.test.ts", "**/test/helpers/*.ts", "scripts/test/**/*.mjs"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-unsafe-assignment": "off",
@@ -152,6 +152,7 @@ export default [
       "**/core/constants.ts",
       "**/ui/htmlTemplates/csp.ts",
       "**/ui/htmlTemplates/shell.ts",
+      "scripts/lib/patterns.mjs",
     ],
     rules: {
       "no-restricted-syntax": "off",
@@ -191,11 +192,35 @@ export default [
     },
   },
   {
+    // Node scripts (packaging, checks, generators): plain ES modules run by node, outside the
+    // TypeScript project, so no type information and no VS Code or CommonJS conventions
+    files: ["scripts/**/*.mjs"],
+    ...tseslint.configs.disableTypeChecked,
+    languageOptions: {
+      ...tseslint.configs.disableTypeChecked.languageOptions,
+      sourceType: "module",
+      globals: {
+        Buffer: "readonly",
+        console: "readonly",
+        process: "readonly",
+        URL: "readonly",
+      },
+    },
+    rules: {
+      ...tseslint.configs.disableTypeChecked.rules,
+      // A rule for TypeScript signatures, which JavaScript has no syntax for. typescript-eslint:
+      // "If you are working on a codebase within which you lint non-TypeScript code (i.e. .js /
+      // .mjs / .cjs / .jsx ), you should ensure that you should use ESLint overrides to only enable
+      // the rule on .ts / .mts / .cts / .tsx files. If you don't, then you will get unfixable lint
+      // errors reported within .js / .mjs / .cjs / .jsx files." The return types are in the JSDoc.
+      "@typescript-eslint/explicit-function-return-type": "off",
+    },
+  },
+  {
     ignores: [
       "out/**",
       "node_modules/**",
       "coverage/**",
-      "scripts/**",
       ".vscode-test/**",
       "*.js",
       "*.mjs",
