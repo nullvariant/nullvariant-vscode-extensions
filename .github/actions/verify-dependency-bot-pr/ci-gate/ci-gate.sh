@@ -70,9 +70,11 @@ all_bases_are() {
 }
 
 emit() {
-  echo "may_approve=$1" >>"$GITHUB_OUTPUT"
-  echo "reason=$2" >>"$GITHUB_OUTPUT"
-  echo "base_sha=${3:-}" >>"$GITHUB_OUTPUT"
+  {
+    echo "may_approve=$1"
+    echo "reason=$2"
+    echo "base_sha=${3:-}"
+  } >>"$GITHUB_OUTPUT"
   echo "::notice::$2"
 }
 

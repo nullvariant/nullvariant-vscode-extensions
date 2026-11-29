@@ -11,7 +11,7 @@ inputs:
     description: The head commit that was judged
     required: true
   base-sha:
-    description: The base commit the judgement was made against (empty: the base is not checked)
+    description: "The base commit the judgement was made against (empty: the base is not checked)"
     required: false
     default: ''
   token:

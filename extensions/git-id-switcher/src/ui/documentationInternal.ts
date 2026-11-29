@@ -33,7 +33,7 @@ export const DOCUMENT_HASHES: Record<string, string> = {
   'AGENTS.md': 'a5a9072ece97ba17e23eca254eb313e277bc3c63d6abfc453660f578a8cd3b9a',
   'CODE_OF_CONDUCT.md': '695c8778607f00db378b29c51b82bb85d10e6c5a772924b1d42b97bcc4d5f1f6',
   'CONTRIBUTING.md': '52efe18df39f6a8798a35607781e4c10c4e26f7ba7b9a7d87b060c58a232424e',
-  'extensions/git-id-switcher/CHANGELOG.md': 'd907109eed123f417cdd7b1a3df17a6becf8816de6cec989884abe36c5daeb9d',
+  'extensions/git-id-switcher/CHANGELOG.md': 'e3c289361c1fd5d0f3f043c1298ce8c1f31cab03f602f842a6724f83089bfebd',
   'extensions/git-id-switcher/docs/ARCHITECTURE.md': 'da0082027a9293b15dbf08b7398335ee0c7571cd6b2e2e4dead611078b1cdb10',
   'extensions/git-id-switcher/docs/CONTRIBUTING.md': '7d6ad2bc4d8c838790754cb9df848cb65f9fdce7e1a13e5c965b83a3d5b6378c',
   'extensions/git-id-switcher/docs/DESIGN_PHILOSOPHY.md': 'a80efebdc4249bf96d416932368a9206622ce0ab56a706a0db1d4ccc33c9d410',

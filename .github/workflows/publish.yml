@@ -54,6 +54,7 @@ jobs:
             registry.npmjs.org:443
             rekor.sigstore.dev:443
             timestamp.sigstore.dev:443
+            tmaproduction.blob.core.windows.net:443
             tuf-repo-cdn.sigstore.dev:443
             tuf-repo.github.com:443
             uploads.github.com:443
@@ -121,6 +122,7 @@ jobs:
             registry.npmjs.org:443
             rekor.sigstore.dev:443
             timestamp.sigstore.dev:443
+            tmaproduction.blob.core.windows.net:443
             tuf-repo-cdn.sigstore.dev:443
             tuf-repo.github.com:443
             uploads.github.com:443
@@ -194,6 +196,7 @@ jobs:
             registry.npmjs.org:443
             rekor.sigstore.dev:443
             timestamp.sigstore.dev:443
+            tmaproduction.blob.core.windows.net:443
             tuf-repo-cdn.sigstore.dev:443
             tuf-repo.github.com:443
             uploads.github.com:443
@@ -259,6 +262,7 @@ jobs:
             registry.npmjs.org:443
             rekor.sigstore.dev:443
             timestamp.sigstore.dev:443
+            tmaproduction.blob.core.windows.net:443
             tuf-repo-cdn.sigstore.dev:443
             tuf-repo.github.com:443
             uploads.github.com:443
