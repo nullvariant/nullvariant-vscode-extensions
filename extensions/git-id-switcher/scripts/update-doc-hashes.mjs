@@ -17,6 +17,8 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, access } from 'node:fs/promises';
 import { glob } from 'glob';
+import { printLine } from './lib/output.mjs';
+import { DOCUMENT_HASHES_BLOCK } from './lib/patterns.mjs';
 
 const HASH_FILE = 'src/ui/documentationInternal.ts';
 
@@ -26,13 +28,19 @@ const EXTENSION_CDN_PREFIX = 'extensions/git-id-switcher';
 // Monorepo root relative path (from extension directory)
 const MONOREPO_ROOT = '../..';
 
+// Order by UTF-16 code unit, the order of a plain sort: the keys of the hash table keep it
+function byCodeUnit(left, right) {
+  if (left < right) return -1;
+  return left > right ? 1 : 0;
+}
+
 /**
  * Compute SHA-256 hash of file content
  * @param {string} filePath - Path to file
  * @returns {Promise<string>} Hex-encoded SHA-256 hash
  */
 async function computeSha256(filePath) {
-  const content = await readFile(filePath, 'utf-8');
+  const content = await readFile(filePath, 'utf8');
   return createHash('sha256').update(content).digest('hex');
 }
 
@@ -75,13 +83,13 @@ async function main() {
   // ========================================
   const hashes = {};
 
-  for (const file of extensionFiles.sort()) {
+  for (const file of extensionFiles.toSorted(byCodeUnit)) {
     // CDN key for extension files: extensions/git-id-switcher/{file}
     const cdnKey = `${EXTENSION_CDN_PREFIX}/${file}`;
     hashes[cdnKey] = await computeSha256(file);
   }
 
-  console.log(`Found ${extensionFiles.length} extension files`);
+  printLine(`Found ${extensionFiles.length} extension files`);
 
   // ========================================
   // 3. Discover monorepo root files
@@ -93,12 +101,12 @@ async function main() {
     cwd: MONOREPO_ROOT,
   });
 
-  console.log(`Found ${monorepoFiles.length} monorepo root files`);
+  printLine(`Found ${monorepoFiles.length} monorepo root files`);
 
   // ========================================
   // 4. Compute hashes for monorepo root files
   // ========================================
-  for (const file of monorepoFiles.sort()) {
+  for (const file of monorepoFiles.toSorted(byCodeUnit)) {
     const localPath = `${MONOREPO_ROOT}/${file}`;
 
     // Verify file exists (defensive check)
@@ -118,7 +126,7 @@ async function main() {
 
   // Sort entries by key for consistent diffs
   const entries = Object.entries(hashes)
-    .sort(([a], [b]) => a.localeCompare(b))
+    .toSorted(([a], [b]) => a.localeCompare(b))
     .map(([path, hash]) => `  '${path}': '${hash}',`)
     .join('\n');
 
@@ -129,61 +137,59 @@ async function main() {
   // ========================================
   let content;
   try {
-    content = await readFile(HASH_FILE, 'utf-8');
+    content = await readFile(HASH_FILE, 'utf8');
   } catch (error) {
     console.error(`Error: Cannot read ${HASH_FILE}:`, error.message);
     process.exit(1);
   }
 
   // Check if DOCUMENT_HASHES block exists
-  const hashBlockRegex = /export const DOCUMENT_HASHES: Record<string, string> = \{[\s\S]*?\};/;
-  if (!hashBlockRegex.test(content)) {
+  if (!DOCUMENT_HASHES_BLOCK.test(content)) {
     console.error('Error: Could not find DOCUMENT_HASHES block in file');
     process.exit(1);
   }
 
   // Replace DOCUMENT_HASHES block
   const originalContent = content;
-  content = content.replace(hashBlockRegex, hashBlock);
+  content = content.replace(DOCUMENT_HASHES_BLOCK, () => hashBlock);
 
   // Check if there are actual changes
   if (content === originalContent) {
-    console.log(`\nDOCUMENT_HASHES is already up to date (${totalFiles} files)`);
+    printLine(`\nDOCUMENT_HASHES is already up to date (${totalFiles} files)`);
     process.exit(0);  // Success - no changes needed
   }
 
   await writeFile(HASH_FILE, content);
-  console.log(`\nRegenerated DOCUMENT_HASHES with ${totalFiles} files`);
+  printLine(`\nRegenerated DOCUMENT_HASHES with ${totalFiles} files`);
 
   // ========================================
   // 7. List all files for verification
   // ========================================
-  console.log('\nFiles included:');
+  printLine('\nFiles included:');
 
   // Separate extension and monorepo files for clarity
   const extensionKeys = Object.keys(hashes)
     .filter(k => k.startsWith(EXTENSION_CDN_PREFIX))
-    .sort();
+    .toSorted(byCodeUnit);
   const monorepoKeys = Object.keys(hashes)
     .filter(k => !k.startsWith(EXTENSION_CDN_PREFIX))
-    .sort();
+    .toSorted(byCodeUnit);
 
-  if (extensionKeys.length > 0) {
-    console.log('\n  [Extension files]');
-    for (const key of extensionKeys) {
-      console.log(`    - ${key}`);
-    }
-  }
+  printKeys('Extension files', extensionKeys);
+  printKeys('Monorepo root files', monorepoKeys);
+}
 
-  if (monorepoKeys.length > 0) {
-    console.log('\n  [Monorepo root files]');
-    for (const key of monorepoKeys) {
-      console.log(`    - ${key}`);
-    }
+function printKeys(title, keys) {
+  if (keys.length === 0) return;
+  printLine(`\n  [${title}]`);
+  for (const key of keys) {
+    printLine(`    - ${key}`);
   }
 }
 
-main().catch(err => {
-  console.error('Error updating hashes:', err);
+try {
+  await main();
+} catch (error) {
+  console.error('Error updating hashes:', error);
   process.exit(1);
-});
+}

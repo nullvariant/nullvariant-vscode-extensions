@@ -32,6 +32,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
@@ -51,10 +53,6 @@ jobs:
         run: pnpm run lint
         working-directory: extensions/git-id-switcher
 
-      - name: Compile
-        run: pnpm run compile
-        working-directory: extensions/git-id-switcher
-
       - name: Run tests with coverage
         run: pnpm run test:coverage
         working-directory: extensions/git-id-switcher
@@ -66,13 +64,15 @@ jobs:
           flags: extension
           fail_ci_if_error: false
 
+      # The scripts that package the extension and check what they packaged, tested before
+      # they are used: the contents check must fail for each way a VSIX can differ, and so on
+      - name: Test the scripts
+        run: pnpm run test:scripts:coverage
+        working-directory: extensions/git-id-switcher
+
       - name: Package
         run: pnpm run package
         working-directory: extensions/git-id-switcher
-
-      - name: Verify VSIX created
-        shell: bash
-        run: ls -la extensions/git-id-switcher/*.vsix
 
       - name: Verify package.json URLs (anti-impersonation)
         shell: bash
@@ -120,6 +120,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
@@ -184,6 +186,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
@@ -212,10 +216,15 @@ jobs:
   vex-dependency-review:
     name: VEX Dependency Review
     runs-on: ubuntu-latest
-    # Only run on dependency update PRs (Dependabot or Renovate)
+    # Only run on dependency update PRs
+    # Dependabot (49699333) and Renovate (29139614), by account id, never by login (a login can
+    # be spoofed): the author of the pull request, and whoever pushed to it, so that a pull
+    # request a person added a commit to is not taken for a bot's. Check the ids with
+    # `gh api 'users/dependabot%5Bbot%5D' --jq .id` and `gh api 'users/renovate%5Bbot%5D' --jq .id`
     if: >
       github.event_name == 'pull_request' &&
-      (github.actor == 'dependabot[bot]' || github.actor == 'renovate[bot]')
+      (github.event.pull_request.user.id == 49699333 || github.event.pull_request.user.id == 29139614) &&
+      (github.event.sender.id == 49699333 || github.event.sender.id == 29139614)
     permissions:
       contents: read
       pull-requests: write
@@ -230,6 +239,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check for production dependency changes
         id: check
@@ -342,6 +352,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Dependency Review
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0

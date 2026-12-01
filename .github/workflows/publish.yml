@@ -54,29 +54,44 @@ jobs:
             registry.npmjs.org:443
             rekor.sigstore.dev:443
             timestamp.sigstore.dev:443
+            tmaproduction.blob.core.windows.net:443
             tuf-repo-cdn.sigstore.dev:443
             tuf-repo.github.com:443
             uploads.github.com:443
 
       - name: Get verified VSIX
+        id: vsix
         uses: $/.github/actions/verified-vsix
         with:
           version: ${{ needs.build.outputs.version }}
-          sha256: ${{ needs.build.outputs.vsix-sha256 }}
+          vsix-sha256: ${{ needs.build.outputs.vsix-sha256 }}
+          analyzed-sbom-sha256: ${{ needs.build.outputs.analyzed-sbom-sha256 }}
+          build-sbom-sha256: ${{ needs.build.outputs.build-sbom-sha256 }}
           artifact-id: ${{ needs.build.outputs.artifact-id }}
+          source-ref: refs/tags/git-id-switcher-v${{ needs.build.outputs.version }}
 
+      # The release is created, or updated when a re-run of this job finds it there
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
-        with:
-          files: |
-            release-assets/*.vsix
-            release-assets/*.intoto.jsonl
-            release-assets/sbom-cyclonedx.json
-            release-assets/*.vsix.bundle
-          generate_release_notes: true
-          fail_on_unmatched_files: true
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VSIX: ${{ steps.vsix.outputs.vsix }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="git-id-switcher-v${VERSION}"
+          assets=(
+            "$VSIX"
+            "${VSIX}.intoto.jsonl"
+            "${VSIX}.bundle"
+            "release-assets/git-id-switcher-${VERSION}.analyzed-sbom.cdx.json"
+            "release-assets/git-id-switcher-${VERSION}.build-sbom.cdx.json"
+          )
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" --verify-tag --generate-notes
+          fi
 
   marketplace:
     needs: build
@@ -107,6 +122,7 @@ jobs:
             registry.npmjs.org:443
             rekor.sigstore.dev:443
             timestamp.sigstore.dev:443
+            tmaproduction.blob.core.windows.net:443
             tuf-repo-cdn.sigstore.dev:443
             tuf-repo.github.com:443
             uploads.github.com:443
@@ -136,10 +152,14 @@ jobs:
         uses: $/.github/actions/verified-vsix
         with:
           version: ${{ needs.build.outputs.version }}
-          sha256: ${{ needs.build.outputs.vsix-sha256 }}
+          vsix-sha256: ${{ needs.build.outputs.vsix-sha256 }}
+          analyzed-sbom-sha256: ${{ needs.build.outputs.analyzed-sbom-sha256 }}
+          build-sbom-sha256: ${{ needs.build.outputs.build-sbom-sha256 }}
           artifact-id: ${{ needs.build.outputs.artifact-id }}
+          source-ref: refs/tags/git-id-switcher-v${{ needs.build.outputs.version }}
 
       - name: Publish to VS Code Marketplace
+        # zizmor: ignore[use-trusted-publishing] -- this step is to move to Trusted Publishing (OIDC, no stored token) in a change of its own
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
           VSIX: ${{ steps.vsix.outputs.vsix }}
@@ -176,6 +196,7 @@ jobs:
             registry.npmjs.org:443
             rekor.sigstore.dev:443
             timestamp.sigstore.dev:443
+            tmaproduction.blob.core.windows.net:443
             tuf-repo-cdn.sigstore.dev:443
             tuf-repo.github.com:443
             uploads.github.com:443
@@ -185,8 +206,11 @@ jobs:
         uses: $/.github/actions/verified-vsix
         with:
           version: ${{ needs.build.outputs.version }}
-          sha256: ${{ needs.build.outputs.vsix-sha256 }}
+          vsix-sha256: ${{ needs.build.outputs.vsix-sha256 }}
+          analyzed-sbom-sha256: ${{ needs.build.outputs.analyzed-sbom-sha256 }}
+          build-sbom-sha256: ${{ needs.build.outputs.build-sbom-sha256 }}
           artifact-id: ${{ needs.build.outputs.artifact-id }}
+          source-ref: refs/tags/git-id-switcher-v${{ needs.build.outputs.version }}
 
       # Calls the Open VSX REST API that ovsx uses, so no CLI or dependency runs in
       # a job that holds the token. open-vsx.org (v1.2.0) reads the token from the
@@ -238,6 +262,7 @@ jobs:
             registry.npmjs.org:443
             rekor.sigstore.dev:443
             timestamp.sigstore.dev:443
+            tmaproduction.blob.core.windows.net:443
             tuf-repo-cdn.sigstore.dev:443
             tuf-repo.github.com:443
             uploads.github.com:443
@@ -257,7 +282,7 @@ jobs:
           EXT_PATH="extensions/git-id-switcher"
 
           # Upload all language READMEs from docs/i18n/ (including en/)
-          for lang_dir in ${EXT_PATH}/docs/i18n/*/; do
+          for lang_dir in "${EXT_PATH}"/docs/i18n/*/; do
             lang=$(basename "$lang_dir")
             echo "Deploying ${lang}/README.md..."
             pnpm dlx wrangler@4.54.0 r2 object put "${R2_BASE}/${EXT_PATH}/docs/i18n/${lang}/README.md" \

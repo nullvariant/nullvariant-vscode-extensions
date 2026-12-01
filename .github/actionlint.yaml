@@ -1,0 +1,19 @@
+# actionlint 1.7.12 predates GitHub's self-repository syntax (`uses: $/...`, July 2026) and
+# reports it as an invalid reference. zizmor requires that syntax (self-repository audit), and
+# it pins what runs to this repository's own commit. Remove these entries when a release of
+# actionlint accepts `$/`.
+paths:
+  .github/workflows/publish.yml:
+    ignore:
+      - 'reusable workflow call "\$/\.github/workflows/build-vsix\.yml" at "uses" is not following the format'
+      - 'specifying action "\$/\.github/actions/verified-vsix" in invalid format because ref is missing'
+  .github/workflows/release-rehearsal.yml:
+    ignore:
+      - 'reusable workflow call "\$/\.github/workflows/build-vsix\.yml" at "uses" is not following the format'
+      - 'specifying action "\$/\.github/actions/verified-vsix" in invalid format because ref is missing'
+  .github/workflows/justice-bot.yml:
+    ignore:
+      - 'specifying action "\$/\.github/actions/verify-dependency-bot-pr" in invalid format because ref is missing'
+      - 'specifying action "\$/\.github/actions/justice-analyze-dependencies" in invalid format because ref is missing'
+      - 'specifying action "\$/\.github/actions/verify-dependency-bot-pr/ci-gate" in invalid format because ref is missing'
+      - 'specifying action "\$/\.github/actions/verify-dependency-bot-pr/still-current" in invalid format because ref is missing'

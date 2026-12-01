@@ -1,0 +1,23 @@
+{
+  "include": [
+    "scripts/lib/analyzed-sbom.mjs",
+    "scripts/lib/clean-build.mjs",
+    "scripts/lib/output.mjs",
+    "scripts/lib/paths.mjs",
+    "scripts/lib/readme.mjs",
+    "scripts/lib/vsix-contents.mjs",
+    "scripts/verify-vsix-contents.mjs",
+    "scripts/generate-analyzed-sbom.mjs",
+    "scripts/clean-build.mjs",
+    "scripts/generate-root-readme.mjs",
+    "scripts/package.mjs"
+  ],
+  "reporter": ["text", "lcov"],
+  "reports-directory": "coverage/scripts",
+  "check-coverage": true,
+  "statements": 90,
+  "lines": 90,
+  "branches": 85,
+  "functions": 90,
+  "all": true
+}

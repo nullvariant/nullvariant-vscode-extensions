@@ -1,0 +1,40 @@
+name: Check the pull request is still what was judged
+description: >
+  Just before an approval, check that the pull request still has the head that was judged and, when
+  a base is given, the base the judgement was made against. still-current.sh holds the check.
+
+inputs:
+  pr-number:
+    description: Number of the pull request
+    required: true
+  head-sha:
+    description: The head commit that was judged
+    required: true
+  base-sha:
+    description: "The base commit the judgement was made against (empty: the base is not checked)"
+    required: false
+    default: ''
+  token:
+    description: Token that reads the pull request
+    required: true
+
+outputs:
+  current:
+    description: "true when the pull request still has what was judged, otherwise false"
+    value: ${{ steps.check.outputs.current }}
+  reason:
+    description: Why
+    value: ${{ steps.check.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read the head and the base of the pull request now
+      id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        BASE_SHA: ${{ inputs.base-sha }}
+      run: bash "${GITHUB_ACTION_PATH}/still-current.sh" "$PR_NUMBER" "$HEAD_SHA" "$BASE_SHA"

@@ -16,7 +16,10 @@ jobs:
   sonarcloud:
     name: SonarCloud Analysis
     runs-on: ubuntu-latest
-    # Skip Dependabot PRs as they don't have access to SONAR_TOKEN secret
+    # Skip Dependabot PRs as they don't have access to SONAR_TOKEN secret. github.actor is the right
+    # test here: whether the Actions secrets are passed to a run is decided by who started the
+    # run (GitHub: for a run started by Dependabot the secrets come from the Dependabot secrets),
+    # not by who wrote the pull request
     if: github.actor != 'dependabot[bot]'
 
     steps:
@@ -29,6 +32,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0

@@ -6,12 +6,21 @@ name: 👮 Justice Bot
 permissions: {}
 
 on:
-  pull_request_target:
-    types: [opened, synchronize]
+  # The jobs this trigger starts check out nothing: they read the pull request through the
+  # GitHub API, so the privileged trigger does not run the pull request's code. (The commit
+  # job runs only for workflow_dispatch.)
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    # edited and reopened run the review again when a bot edits or reopens the pull request. A
+    # base branch that moves sends no event, so the review is not repeated for it: the approvals
+    # compare the base of the review with the base the pull request has when they approve, and a
+    # review made against another base approves nothing
+    types: [opened, synchronize, edited, reopened]
     paths:
       - '**/package.json'
       - '**/pnpm-lock.yaml'
-  workflow_run:
+      - '**/pnpm-workspace.yaml'
+  # Same for the CI run: read through the API, nothing checked out.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: ['CI']
     types: [completed]
   workflow_dispatch:
@@ -25,9 +34,14 @@ jobs:
   dependency-review:
     name: 👮 Dependency Safety Review
     runs-on: ubuntu-latest
+    # Dependabot (49699333) and Renovate (29139614), by account id, never by login (a login can
+    # be spoofed): the author of the pull request, and whoever pushed to it, so that a pull
+    # request a person added a commit to is not taken for a bot's. Check the ids with
+    # `gh api 'users/dependabot%5Bbot%5D' --jq .id` and `gh api 'users/renovate%5Bbot%5D' --jq .id`
     if: >
       github.event_name == 'pull_request_target' &&
-      (github.actor == 'dependabot[bot]' || github.actor == 'renovate[bot]')
+      (github.event.pull_request.user.id == 49699333 || github.event.pull_request.user.id == 29139614) &&
+      (github.event.sender.id == 49699333 || github.event.sender.id == 29139614)
     env:
       GH_REPO: ${{ github.repository }}
     permissions:
@@ -42,187 +56,42 @@ jobs:
 
       - name: 🔑 Get App Token
         id: app-token
-        uses: tibdex/github-app-token@3beb63f4bd073e61482598c45c71c1019b59b73a # v2
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app_id: ${{ secrets.JUSTICE_BOT_APP_ID }}
-          private_key: ${{ secrets.JUSTICE_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.JUSTICE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.JUSTICE_BOT_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
 
-      # SECURITY: Verify PR author via API (not github.actor which is forgeable).
-      # The job-level `if` on github.actor is a performance optimization only.
-      - name: 🔒 Verify PR author
+      # SECURITY: Verify through the API, by account id, that the PR author and the author of
+      # every commit are a dependency bot. Anything that cannot be checked is not a bot's. The job-level
+      # `if` checks the author and the sender from the event payload, as a first filter. The head of
+      # the event must be the head of the PR now, or nothing is analyzed or approved; the head that
+      # was checked is the one the analysis reads and the approval below is bound to.
+      - name: 🔒 Verify PR author and commit authors
         id: verify
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          PR_AUTHOR=$(gh pr view "$PR_NUMBER" --json author --jq '.author.login')
-          if [ "$PR_AUTHOR" != "dependabot[bot]" ] && [ "$PR_AUTHOR" != "renovate[bot]" ]; then
-            echo "::notice::PR author ($PR_AUTHOR) is not a dependency bot. Skipping review."
-            echo "is_bot=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Verified: PR authored by $PR_AUTHOR"
-            echo "is_bot=true" >> "$GITHUB_OUTPUT"
-          fi
+        uses: $/.github/actions/verify-dependency-bot-pr
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          event-head-sha: ${{ github.event.pull_request.head.sha }}
+          token: ${{ steps.app-token.outputs.token }}
 
       # SECURITY: No code checkout. All file reads use the GitHub Contents API.
       # This avoids OpenSSF Scorecard "Dangerous-Workflow" alerts for
       # pull_request_target + actions/checkout combinations.
 
+      # The review reads the rules, the changed files, the patches and the manifests from one pair of
+      # commits: the base commit of the event and the head the check above verified. A request that
+      # fails fails the step, and the steps that approve do not run.
       - name: 👮 Analyze dependency changes
         if: steps.verify.outputs.is_bot == 'true'
         id: analyze
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-
-          VERDICT="approve"
-          : > /tmp/justice-findings.md
-
-          # === Load rules from base branch via API (no checkout needed) ===
-          gh api "repos/${GITHUB_REPOSITORY}/contents/.github/justice-rules.json?ref=${BASE_SHA}" \
-            --jq '.content' | base64 -d > /tmp/justice-rules.json
-          RULES="/tmp/justice-rules.json"
-
-          # === Check for security labels ===
-          SECURITY_LABELS=$(gh pr view "$PR_NUMBER" --json labels \
-            --jq '[.labels[].name | select(test("security"; "i"))] | length' 2>/dev/null || echo "0")
-          if [ "$SECURITY_LABELS" -gt 0 ]; then
-            printf '🔴 **PRIORITY**: Security advisory detected. Expedite review and merge.\n\n' >> /tmp/justice-findings.md
-            VERDICT="security"
-          fi
-
-          # === Get changed package.json files ===
-          CHANGED_FILES=$(gh pr diff "$PR_NUMBER" --name-only 2>/dev/null || true)
-          PKG_FILES=$(echo "$CHANGED_FILES" | grep 'package\.json$' || true)
-
-          if [ -z "$PKG_FILES" ]; then
-            echo "No package.json changes detected."
-            echo "should_comment=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # === Check blocked packages ===
-          # Get patches for package.json files only (via API for precision)
-          PKG_PATCHES=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" \
-            --jq '[.[] | select(.filename | endswith("package.json")) | .patch // ""] | join("\n")' 2>/dev/null || true)
-
-          while IFS= read -r pkg; do
-            [ -z "$pkg" ] && continue
-            # Only check added lines to avoid false positives from removals
-            if echo "$PKG_PATCHES" | grep '^+' | grep -v '^+++' | grep -qF "\"${pkg}\""; then
-              VERDICT="block"
-              REASON=$(jq -r --arg name "$pkg" '.blocked_packages[] | select(.name == $name) | .reason' "$RULES")
-              printf '🔴 **BLOCKED**: `%s` update detected.\n%s\n\n' "$pkg" "$REASON" >> /tmp/justice-findings.md
-            fi
-          done < <(jq -r '.blocked_packages[].name' "$RULES")
-
-          # === Check blocked field changes ===
-          while IFS= read -r rule; do
-            [ -z "$rule" ] || [ "$rule" = "null" ] && continue
-            FILE=$(echo "$rule" | jq -r '.file')
-            FIELD=$(echo "$rule" | jq -r '.field_path')
-            REASON=$(echo "$rule" | jq -r '.reason')
-
-            # Only check if the file is in the changed files
-            if ! echo "$PKG_FILES" | grep -qF "$FILE"; then
-              continue
-            fi
-
-            # Get base value via API
-            BASE_VAL=$(gh api "repos/${GITHUB_REPOSITORY}/contents/${FILE}?ref=${BASE_SHA}" \
-              --jq '.content' 2>/dev/null | base64 -d 2>/dev/null | jq -r "${FIELD} // empty" 2>/dev/null || true)
-
-            # Get head value via API
-            HEAD_VAL=$(gh api "repos/${GITHUB_REPOSITORY}/contents/${FILE}?ref=${HEAD_SHA}" \
-              --jq '.content' 2>/dev/null | base64 -d 2>/dev/null | jq -r "${FIELD} // empty" 2>/dev/null || true)
-
-            if [ -n "$BASE_VAL" ] && [ -n "$HEAD_VAL" ] && [ "$BASE_VAL" != "$HEAD_VAL" ]; then
-              VERDICT="block"
-              printf '🔴 **BLOCKED**: `%s` changed in `%s`\n- Base: `%s`\n- Head: `%s`\n%s\n\n' \
-                "$FIELD" "$FILE" "$BASE_VAL" "$HEAD_VAL" "$REASON" >> /tmp/justice-findings.md
-            fi
-          done < <(jq -c '.blocked_field_changes[]' "$RULES" 2>/dev/null)
-
-          # === Check for major version bumps ===
-          ESLINT_PKGS=$(jq -r '.major_update_review.eslint_packages[]' "$RULES" 2>/dev/null || true)
-          ESLINT_PREFIXES=$(jq -r '.major_update_review.eslint_prefixes[]' "$RULES" 2>/dev/null || true)
-          ESLINT_REASON=$(jq -r '.major_update_review.eslint_reason' "$RULES" 2>/dev/null || true)
-          DEFAULT_REASON=$(jq -r '.major_update_review.default_reason' "$RULES" 2>/dev/null || true)
-
-          while IFS= read -r pkg_file; do
-            [ -z "$pkg_file" ] && continue
-
-            # Get base deps via API
-            BASE_RAW=$(gh api "repos/${GITHUB_REPOSITORY}/contents/${pkg_file}?ref=${BASE_SHA}" \
-              --jq '.content' 2>/dev/null | base64 -d 2>/dev/null || true)
-            [ -z "$BASE_RAW" ] && continue
-            BASE_DEPS=$(echo "$BASE_RAW" | jq -S '(.dependencies // {}) + (.devDependencies // {})' 2>/dev/null || echo '{}')
-
-            # Get head deps via API
-            HEAD_RAW=$(gh api "repos/${GITHUB_REPOSITORY}/contents/${pkg_file}?ref=${HEAD_SHA}" \
-              --jq '.content' 2>/dev/null | base64 -d 2>/dev/null || true)
-            [ -z "$HEAD_RAW" ] && continue
-            HEAD_DEPS=$(echo "$HEAD_RAW" | jq -S '(.dependencies // {}) + (.devDependencies // {})' 2>/dev/null || echo '{}')
-
-            # Find packages where major version changed
-            MAJOR_CHANGES=$(jq -n --argjson base "$BASE_DEPS" --argjson head "$HEAD_DEPS" '
-              $head | to_entries[] |
-              select($base[.key] != null) |
-              {
-                key,
-                old_major: ($base[.key] | gsub("[^0-9.]"; "") | split(".") | if length > 0 then .[0] else "0" end),
-                new_major: (.value | gsub("[^0-9.]"; "") | split(".") | if length > 0 then .[0] else "0" end),
-                old_ver: $base[.key],
-                new_ver: .value
-              } |
-              select(.old_major != .new_major)
-            ' 2>/dev/null || true)
-
-            [ -z "$MAJOR_CHANGES" ] && continue
-
-            while IFS= read -r change; do
-              [ -z "$change" ] && continue
-              PKG_NAME=$(echo "$change" | jq -r '.key')
-              OLD_VER=$(echo "$change" | jq -r '.old_ver')
-              NEW_VER=$(echo "$change" | jq -r '.new_ver')
-
-              # Check if ESLint-related
-              IS_ESLINT=false
-              for ep in $ESLINT_PKGS; do
-                [ "$PKG_NAME" = "$ep" ] && IS_ESLINT=true
-              done
-              for prefix in $ESLINT_PREFIXES; do
-                if echo "$PKG_NAME" | grep -q "^${prefix}"; then
-                  IS_ESLINT=true
-                fi
-              done
-
-              if [ "$IS_ESLINT" = true ]; then
-                printf '⚠️ **CAUTION**: Major update for `%s` (%s → %s). %s\n\n' \
-                  "$PKG_NAME" "$OLD_VER" "$NEW_VER" "$ESLINT_REASON" >> /tmp/justice-findings.md
-              else
-                printf '⚠️ **CAUTION**: Major update for `%s` (%s → %s). %s\n\n' \
-                  "$PKG_NAME" "$OLD_VER" "$NEW_VER" "$DEFAULT_REASON" >> /tmp/justice-findings.md
-              fi
-            done < <(echo "$MAJOR_CHANGES" | jq -c '.')
-          done <<< "$PKG_FILES"
-
-          # Update verdict based on findings
-          if grep -q 'CAUTION.*Major' /tmp/justice-findings.md 2>/dev/null && [ "$VERDICT" = "approve" ]; then
-            VERDICT="warn"
-          fi
-
-          # === Default: safe to merge ===
-          if [ ! -s /tmp/justice-findings.md ]; then
-            printf '🟢 **APPROVED**: Patch/minor update. No blocked patterns detected. Safe to merge after CI passes.\n' >> /tmp/justice-findings.md
-          fi
-
-          echo "should_comment=true" >> "$GITHUB_OUTPUT"
-          echo "verdict=${VERDICT}" >> "$GITHUB_OUTPUT"
+        uses: $/.github/actions/justice-analyze-dependencies
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ steps.verify.outputs.head_sha }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: 📬 Post review comment
         if: steps.verify.outputs.is_bot == 'true' && steps.analyze.outputs.should_comment == 'true'
@@ -230,6 +99,10 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           VERDICT: ${{ steps.analyze.outputs.verdict }}
+          # The commit the review judged, and the base it read the rules at: the CI-gated approval reads
+          # the verdict for the commit CI passed on, and only against the same base
+          REVIEWED_SHA: ${{ steps.verify.outputs.head_sha }}
+          REVIEWED_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
 
@@ -239,11 +112,19 @@ jobs:
             warn)     EMOJI="⚠️" ;;
             security) EMOJI="🚨" ;;
             approve)  EMOJI="✅" ;;
+            manual)   EMOJI="🔍" ;;
             *)        EMOJI="👮" ;;
           esac
 
           # Build comment
+          # The comment opens with a mark that names the commit, the base and the verdict, which the approval
+          # after CI reads (.github/actions/verify-dependency-bot-pr/ci-gate). Only this account's comments count
+          if ! [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$REVIEWED_BASE" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$VERDICT" =~ ^[a-z]+$ ]]; then
+            echo "::error::No commit, base or verdict to put in the mark of the comment"
+            exit 1
+          fi
           {
+            printf '<!-- justice-verdict: sha=%s base=%s verdict=%s -->\n' "$REVIEWED_SHA" "$REVIEWED_BASE" "$VERDICT"
             printf '## 👮 ⚖️ Justice'"'"'s Dependency Verdict %s\n\n' "$EMOJI"
             cat /tmp/justice-findings.md
             printf '\n---\n\n'
@@ -253,8 +134,10 @@ jobs:
 
           # Find existing Justice comment (update if exists, create if not)
           # Filter by bot author to prevent spoofing via user comments with the same string
-          EXISTING_ID=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
-            --jq '.[] | select(.user.login == "nullvariant-justice[bot]") | select(.body | contains("Justice\u0027s Dependency Verdict")) | .id' 2>/dev/null | head -1 || true)
+          # A failed request fails the step, where it would otherwise post a second comment
+          EXISTING_IDS=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "nullvariant-justice[bot]") | select(.body | contains("Justice\u0027s Dependency Verdict")) | .id')
+          EXISTING_ID=${EXISTING_IDS%%$'\n'*}
 
           if [ -n "$EXISTING_ID" ]; then
             gh api "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" \
@@ -269,17 +152,31 @@ jobs:
       # allows dependency bot PRs to merge without waiting for full CI when the
       # safety verdict is clear. ci-gated-approve has a duplicate check to skip
       # if Justice has already approved.
-      - name: ✅ Approve PR
+      # The approval is for the commit that was checked, against the base the rules were read at: just
+      # before it, the pull request is read again, and if the head or the base moved nothing is approved
+      - name: 🔎 Check the pull request is still what was judged
+        id: still-current
         if: >
           steps.verify.outputs.is_bot == 'true' &&
           steps.analyze.outputs.should_comment == 'true' &&
           (steps.analyze.outputs.verdict == 'approve' || steps.analyze.outputs.verdict == 'security')
+        uses: $/.github/actions/verify-dependency-bot-pr/still-current
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          head-sha: ${{ steps.verify.outputs.head_sha }}
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: ✅ Approve PR
+        if: steps.still-current.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          CHECKED_SHA: ${{ steps.verify.outputs.head_sha }}
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
             -f event="APPROVE" \
+            -f commit_id="$CHECKED_SHA" \
             -f body="⚖️ Justice approves this dependency update. All safety checks passed."
 
       - name: ⚖️ Verdict delivered
@@ -316,10 +213,12 @@ jobs:
 
       - name: 🔑 Get App Token
         id: app-token
-        uses: tibdex/github-app-token@3beb63f4bd073e61482598c45c71c1019b59b73a # v2
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app_id: ${{ secrets.JUSTICE_BOT_APP_ID }}
-          private_key: ${{ secrets.JUSTICE_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.JUSTICE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.JUSTICE_BOT_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
 
       # SECURITY: workflow_run.pull_requests may be empty when CI was triggered
       # by push (not pull_request). Use commits API for reliable PR resolution.
@@ -329,8 +228,8 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          PR_DATA=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/pulls" \
-            2>/dev/null || echo "[]")
+          # A failed request fails the step: an empty list is the answer for a commit with no PR
+          PR_DATA=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/pulls")
           PR_COUNT=$(echo "$PR_DATA" | jq 'length')
 
           if [ "$PR_COUNT" -eq 0 ]; then
@@ -346,22 +245,48 @@ jobs:
             echo "number=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: ✅ Approve PR
+      # SECURITY: the pull request of a dependency bot is approved after CI only when Justice's
+      # dependency review judged this very commit and said approve or security. A review that did
+      # not run, has not finished, is of another commit, or said anything else approves nothing.
+      - name: 🔎 Read Justice's verdict for the commit
+        id: gate
         if: steps.find-pr.outputs.found == 'true'
+        uses: $/.github/actions/verify-dependency-bot-pr/ci-gate
+        with:
+          pr-number: ${{ steps.find-pr.outputs.number }}
+          tested-sha: ${{ github.event.workflow_run.head_sha }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      # The approval is for the commit CI passed on: just before it, the pull request is read again, and
+      # if the head moved nothing is approved. For a dependency bot's pull request, nor if the base moved
+      # since the verdict was read against it (its base is empty for any other pull request)
+      - name: 🔎 Check the pull request is still what was judged
+        id: still-current
+        if: steps.find-pr.outputs.found == 'true' && steps.gate.outputs.may_approve == 'true'
+        uses: $/.github/actions/verify-dependency-bot-pr/still-current
+        with:
+          pr-number: ${{ steps.find-pr.outputs.number }}
+          head-sha: ${{ github.event.workflow_run.head_sha }}
+          base-sha: ${{ steps.gate.outputs.base_sha }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: ✅ Approve PR
+        if: steps.still-current.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ steps.find-pr.outputs.number }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          # Avoid duplicate approvals
-          EXISTING=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
-            --jq '[.[] | select(.user.login == "nullvariant-justice[bot]" and .state == "APPROVED")] | length' \
-            2>/dev/null || echo "0")
+          # Avoid duplicate approvals of that commit
+          EXISTING=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
+            --jq '.[] | select(.user.login == "nullvariant-justice[bot]" and .state == "APPROVED" and .commit_id == env.TESTED_SHA) | .id')
 
-          if [ "$EXISTING" -gt 0 ]; then
-            echo "PR already approved by Justice. Skipping."
+          if [ -n "$EXISTING" ]; then
+            echo "That commit is already approved by Justice. Skipping."
           else
             gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
               -f event="APPROVE" \
+              -f commit_id="$TESTED_SHA" \
               -f body="⚖️ Justice grants passage. CI checks passed — this code meets the garden's standards."
           fi
 
@@ -386,15 +311,18 @@ jobs:
 
       - name: 🔑 Get App Token
         id: app-token
-        uses: tibdex/github-app-token@3beb63f4bd073e61482598c45c71c1019b59b73a # v2
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app_id: ${{ secrets.JUSTICE_BOT_APP_ID }}
-          private_key: ${{ secrets.JUSTICE_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.JUSTICE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.JUSTICE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: 📥 Checkout (for inspection)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
 
       # SECURITY: Use environment variable to prevent script injection
       # See: https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#understanding-the-risk-of-script-injection

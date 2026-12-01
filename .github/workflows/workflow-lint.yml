@@ -1,0 +1,99 @@
+name: Workflow Lint
+
+# Static checks of the workflows and actions themselves, on every pull request:
+# actionlint for syntax, expressions and shell, zizmor for security (injection,
+# permissions, unpinned or archived actions). Both tools are taken in as the
+# release path takes in its own: the binary by a pinned version and a pinned
+# SHA-256, the action by a commit SHA that installs a hash-verified wheel.
+# Versions are at least 7 days old when pinned, the same wait as
+# minimumReleaseAge in pnpm-workspace.yaml.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version and the SHA-256 of the linux_amd64 archive come from the release's
+      # actionlint_<version>_checksums.txt; both change together. actionlint runs the
+      # runner's shellcheck on every `run:` script. SC2016: the jq programs and Markdown
+      # text in the scripts are single-quoted on purpose. SC2129: style advice only, and
+      # grouping the redirects of scripts with here-documents would not make them clearer
+      - name: Run actionlint
+        env:
+          ACTIONLINT_VERSION: '1.7.12'
+          ACTIONLINT_SHA256: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8'
+          SHELLCHECK_OPTS: --exclude=SC2016,SC2129
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -sfL -o "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+      # The shell scripts of the actions are not `run:` scripts, so actionlint does not reach
+      # them; the runner has shellcheck
+      - name: Run shellcheck on the scripts of the actions
+        run: |
+          shellcheck .github/actions/verified-vsix/verify.sh .github/actions/verify-dependency-bot-pr/verify.sh .github/actions/justice-analyze-dependencies/analyze.sh
+          # -x follows the script that ci-gate.sh sources, from the directory of ci-gate.sh
+          shellcheck -x -P SCRIPTDIR .github/actions/verify-dependency-bot-pr/ci-gate/ci-gate.sh .github/actions/verify-dependency-bot-pr/still-current/still-current.sh
+
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            files.pythonhosted.org:443
+            github.com:443
+            pypi.org:443
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The action installs the wheel of the exact version below, checked against the
+      # hashes locked in the action's own tree. Results are annotations on the run:
+      # this repository does not use code scanning for them
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        with:
+          version: '1.32.0'
+          advanced-security: false
+          annotations: true

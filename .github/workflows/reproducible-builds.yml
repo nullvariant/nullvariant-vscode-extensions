@@ -23,6 +23,8 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
@@ -47,19 +49,15 @@ jobs:
       - name: Build #1
         working-directory: extensions/git-id-switcher
         run: |
-          rm -rf out tsconfig.tsbuildinfo
-          pnpm run compile
           pnpm run package
-          mv *.vsix /tmp/build1.vsix
+          mv "git-id-switcher-$(node -p "require('./package.json').version").vsix" /tmp/build1.vsix
           sha256sum /tmp/build1.vsix | tee /tmp/build1.sha256
 
       - name: Build #2
         working-directory: extensions/git-id-switcher
         run: |
-          rm -rf out tsconfig.tsbuildinfo
-          pnpm run compile
           pnpm run package
-          mv *.vsix /tmp/build2.vsix
+          mv "git-id-switcher-$(node -p "require('./package.json').version").vsix" /tmp/build2.vsix
           sha256sum /tmp/build2.vsix | tee /tmp/build2.sha256
 
       - name: Compare builds

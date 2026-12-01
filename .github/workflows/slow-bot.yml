@@ -6,7 +6,10 @@ name: 🦥 Slow Bot
 permissions: {}
 
 on:
-  pull_request_target:
+  # The jobs this trigger starts check out nothing: they read the pull request through the
+  # GitHub API, so the privileged trigger does not run the pull request's code. (The commit
+  # job runs only for workflow_dispatch.)
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [opened, synchronize]
     paths:
       - '**.ts'
@@ -39,10 +42,12 @@ jobs:
 
       - name: 🔑 Get App Token
         id: app-token
-        uses: tibdex/github-app-token@3beb63f4bd073e61482598c45c71c1019b59b73a # v2
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app_id: ${{ secrets.SLOW_BOT_APP_ID }}
-          private_key: ${{ secrets.SLOW_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.SLOW_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.SLOW_BOT_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
 
       # SECURITY: No code checkout. All file reads use the GitHub Contents API.
       # This avoids OpenSSF Scorecard "Dangerous-Workflow" alerts.
@@ -207,15 +212,18 @@ jobs:
 
       - name: 🔑 Get App Token
         id: app-token
-        uses: tibdex/github-app-token@3beb63f4bd073e61482598c45c71c1019b59b73a # v2
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app_id: ${{ secrets.SLOW_BOT_APP_ID }}
-          private_key: ${{ secrets.SLOW_BOT_PRIVATE_KEY }}
+          client-id: ${{ secrets.SLOW_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.SLOW_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: 📥 Checkout (reluctantly)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
 
       # SECURITY: Use environment variable to prevent script injection
       # See: https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#understanding-the-risk-of-script-injection

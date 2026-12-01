@@ -20,6 +20,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
 
   # JavaScript dependencies (the "npm" ecosystem also reads pnpm workspaces; the pnpm
   # workspace must be updated from its root so that pnpm-lock.yaml stays in sync)
@@ -70,3 +72,5 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    cooldown:
+      default-days: 7
