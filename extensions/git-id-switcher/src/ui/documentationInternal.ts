@@ -70,7 +70,7 @@ export const DOCUMENT_HASHES: Record<string, string> = {
   'GOVERNANCE.md': '806cf32ec9fe9fd964a782927f8eaa7696d408c42d31f554eebd6755bd911c71',
   'LICENSE': 'e2383295422577622666fa2ff00e5f03abd8f2772d74cca5d5443020ab23d03d',
   'README.md': '3af0c82445dc7c901dbc14c181b50b4914fec45d176477acbe39dc5f76237e22',
-  'SECURITY.md': '090644368bd9d9de769906a4280702dd7fb114cfcdab53e90ef620363bb3b336',
+  'SECURITY.md': '168c036004dbce2e8b94a923fa26bbee6781ca8e989793d944e36bdacd676eec',
 };
 
 /** Supported locales for documentation */
