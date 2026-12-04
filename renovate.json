@@ -1,25 +1,73 @@
 {
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
-  "schedule": ["before 5am on wednesday"],
-  "timezone": "Asia/Tokyo",
-  "labels": ["dependencies", "renovate"],
-  "packageRules": [
-    {
-      "matchUpdateTypes": ["minor", "patch"],
-      "automerge": false
-    },
-    {
-      "description": "@types/node follows the Node.js version that VS Code runs extensions on, not the latest Node.js major",
-      "matchPackageNames": ["@types/node"],
-      "matchUpdateTypes": ["major"],
-      "enabled": false
-    },
-    {
-      "description": "typescript-eslint cannot parse with TypeScript 7 yet (eslint crashes on it). Lift this once typescript-eslint supports TypeScript 7.",
-      "matchPackageNames": ["typescript"],
-      "allowedVersions": "<7.0.0"
-    }
-  ],
-  "ignoreDeps": ["@types/vscode", "diff"]
+	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	"description": [
+		"Renovate raises PRs only for known-vulnerability fixes (the security:only-security-updates preset) and for new versions of onsa.",
+		"Only a vulnerability fix that does not break compatibility, and a patch of an onsa package, are merged without a person, and only when the checks of the pull request pass.",
+		"Anything that changes .github/workflows/ or the version of a reusable workflow or Action, any major version, any 0.x version and any onsa minor or major is left to the owner."
+	],
+	"extends": ["security:only-security-updates"],
+	"timezone": "Asia/Tokyo",
+	"dependencyDashboard": { "enabled": false },
+	"platformAutomerge": false,
+	"ignoreTests": false,
+	"toolSettings": {
+		"pnpmMinimumReleaseAgeExcludeSecurityUpdates": true
+	},
+	"minimumReleaseAge": "7 days",
+	"minimumReleaseAgeBehaviour": "timestamp-required",
+	"pre-commit": { "enabled": true },
+	"packageRules": [
+		{
+			"description": "The one exception to security-only: new versions of onsa, the reusable workflow and the packages. A vulnerability fix does not wait for the release age; an onsa update does.",
+			"matchPackageNames": ["nullvariant/onsa", "@nullvariant/onsa-*"],
+			"minimumReleaseAge": "7 days",
+			"enabled": true
+		},
+		{
+			"description": "A vulnerability fix that keeps compatibility (a patch or minor of a version 1.0 or later) is merged without a person. A 0.x version promises no compatibility, even for a patch or minor.",
+			"matchUpdateTypes": ["patch", "minor"],
+			"matchCurrentVersion": "!/^0\\./",
+			"automerge": true
+		},
+		{
+			"description": "A tool locked to a minor version can add a new error in a minor release and fail CI, so its minor is not merged without a person.",
+			"matchPackageNames": [
+				"mypy",
+				"ruff",
+				"uv",
+				"pip-audit",
+				"astral-sh/ruff-pre-commit"
+			],
+			"matchUpdateTypes": ["minor"],
+			"minimumReleaseAge": "7 days",
+			"automerge": false
+		},
+		{
+			"description": "A patch of an onsa package is merged without a person even while the package is 0.x: onsa raises its own version by the effect on the repositories that use it.",
+			"matchPackageNames": ["@nullvariant/onsa-*"],
+			"matchUpdateTypes": ["patch"],
+			"minimumReleaseAge": "7 days",
+			"automerge": true
+		},
+		{
+			"description": "An onsa minor changes the output and a major can fail CI, so neither is merged without a person.",
+			"matchPackageNames": ["@nullvariant/onsa-*"],
+			"matchUpdateTypes": ["minor", "major"],
+			"minimumReleaseAge": "7 days",
+			"automerge": false
+		},
+		{
+			"description": "The onsa workflow reference and the onsa rev of .pre-commit-config.yaml must be the same commit, so one PR moves both. It changes a workflow, so it is not merged without a person.",
+			"matchPackageNames": ["nullvariant/onsa"],
+			"matchManagers": ["github-actions", "pre-commit"],
+			"minimumReleaseAge": "7 days",
+			"groupName": "onsa",
+			"automerge": false
+		},
+		{
+			"description": "A change to a workflow definition or to the version of a reusable workflow or Action is never merged without a person: the PR could rewrite the check that judges it. This rule comes last so that no rule above overrides it.",
+			"matchManagers": ["github-actions"],
+			"automerge": false
+		}
+	]
 }
