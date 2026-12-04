@@ -20,3 +20,6 @@ overrides:
   yauzl: ^3.4.0
   glob: 14.0.6
   minimatch: 11.0.9
+minimumReleaseAgeExclude:
+  # Renovate security update: pnpm@11.11.0
+  - pnpm@11.11.0
