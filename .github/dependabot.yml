@@ -1,76 +1,29 @@
+# Dependabot handles known-vulnerability alerts and their fix PRs (security updates) only.
+# Version-update PRs ("because a newer version exists") are switched off with
+# open-pull-requests-limit: 0. Security updates run under a separate, fixed limit of 10 open
+# PRs and are not delayed by cooldown (GitHub Docs: Dependabot options reference). cooldown only
+# matters for version updates; it stays as insurance in case they are ever enabled.
+# No Dependabot PR is merged automatically; they are merged by hand after review.
+# pnpm is handled by the "npm" ecosystem, which covers npm, pnpm and yarn.
 version: 2
+
 updates:
-  # GitHub Actions - keep SHA-pinned actions up to date
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-    commit-message:
-      prefix: "chore(deps)"
-    labels:
-      - "dependencies"
-      - "github-actions"
-    open-pull-requests-limit: 5
-    rebase-strategy: "auto"
-    groups:
-      github-actions:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
+      timezone: "Asia/Tokyo"
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 7
 
-  # JavaScript dependencies (the "npm" ecosystem also reads pnpm workspaces; the pnpm
-  # workspace must be updated from its root so that pnpm-lock.yaml stays in sync)
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-    commit-message:
-      prefix: "chore(deps)"
-    labels:
-      - "dependencies"
-      - "npm"
-    open-pull-requests-limit: 5
-    rebase-strategy: "auto"
-    # @types/vscode must match engines.vscode.
-    # Bumping it forces engines.vscode up, cutting off fork editors
-    # (Cursor, Windsurf, etc.) that lag behind VS Code stable.
-    ignore:
-      - dependency-name: "@types/vscode"
-      # @types/node follows the Node.js version that VS Code runs extensions on,
-      # not the latest Node.js major
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
-      # typescript-eslint cannot parse with TypeScript 7 yet (eslint crashes
-      # on it). Lift this once typescript-eslint supports TypeScript 7.
-      - dependency-name: "typescript"
-        versions: [">=7.0.0"]
-    # Group minor and patch updates together
-    groups:
-      dev-dependencies:
-        patterns:
-          - "@types/*"
-          - "typescript"
-          - "eslint*"
-          - "@typescript-eslint/*"
-        update-types:
-          - "minor"
-          - "patch"
-      production-dependencies:
-        patterns:
-          - "*"
-        exclude-patterns:
-          - "@types/*"
-          - "typescript"
-          - "eslint*"
-          - "@typescript-eslint/*"
-        update-types:
-          - "minor"
-          - "patch"
+      timezone: "Asia/Tokyo"
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 7

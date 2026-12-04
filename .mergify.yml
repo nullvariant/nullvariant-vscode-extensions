@@ -2,27 +2,7 @@
 # https://docs.mergify.com/
 
 pull_request_rules:
-  # Auto-merge bot PRs that pass CI
-  - name: Auto-merge Dependabot minor/patch updates
-    conditions:
-      - author=dependabot[bot]
-      - check-success=build
-      - -draft
-      - label!=do-not-merge
-    actions:
-      merge:
-        method: squash
-
-  - name: Auto-merge Renovate minor/patch updates
-    conditions:
-      - author=renovate[bot]
-      - check-success=build
-      - -draft
-      - label!=do-not-merge
-    actions:
-      merge:
-        method: squash
-
+  # Auto-merge image-optimization PRs that pass CI
   - name: Auto-merge ImgBot
     conditions:
       - author=imgbot[bot]
