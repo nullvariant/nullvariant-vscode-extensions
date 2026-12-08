@@ -21,3 +21,6 @@ overrides:
   glob: 14.0.6
   minimatch: 11.0.10
   cross-spawn@7: ^7.1.2
+minimumReleaseAgeExclude:
+  # Renovate security update: pnpm@11.11.0
+  - pnpm@11.11.0
