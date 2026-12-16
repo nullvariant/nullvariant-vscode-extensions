@@ -12,7 +12,7 @@ allowBuilds:
   '@vscode/vsce-sign': false
 strictDepBuilds: true
 overrides:
-  '@azure/identity>@azure/msal-node': ^7.1.0
+  '@azure/identity>@azure/msal-node': ^7.2.2
   brace-expansion@1: ^1.1.13
   brace-expansion@2: ^2.0.3
   diff: ^8.0.3
