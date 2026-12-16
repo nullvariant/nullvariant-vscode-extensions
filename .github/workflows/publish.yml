@@ -11,7 +11,9 @@ permissions: {}
 # credentials. It calls the reusable build-vsix.yml workflow, which signs the
 # build provenance. Each publish job waits for the approval; all of them use the
 # production environment, but each publishing step passes only its own
-# destination's credential. The jobs that ship the VSIX first check it against
+# destination's credential. VS Code Marketplace stores no credential at all: its
+# job exchanges a GitHub Actions OIDC token for a short-lived one (Trusted
+# Publishing). The jobs that ship the VSIX first check it against
 # the SHA-256 the build job recorded and verify its build provenance. A failed
 # publish job can be re-run on its own (`gh run rerun --job <job-id>`) with the
 # same build artifact, without publishing to the other destinations again. Every
@@ -100,6 +102,9 @@ jobs:
     environment: production
     permissions:
       contents: read
+      # Trusted Publishing: the Marketplace policy accepts an OIDC token only from
+      # publish.yml in this repository, running in the production environment
+      id-token: write
 
     steps:
       - name: Harden Runner
@@ -159,13 +164,13 @@ jobs:
           source-ref: refs/tags/git-id-switcher-v${{ needs.build.outputs.version }}
 
       - name: Publish to VS Code Marketplace
-        # zizmor: ignore[use-trusted-publishing] -- this step is to move to Trusted Publishing (OIDC, no stored token) in a change of its own
         env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
           VSIX: ${{ steps.vsix.outputs.vsix }}
         # The vsce binary belongs to the extension package, so pnpm runs it from there; the
-        # VSIX path is relative to the repository root, so it is made absolute first
-        run: pnpm --filter git-id-switcher exec vsce publish --packagePath "${GITHUB_WORKSPACE}/${VSIX}" -p "$VSCE_PAT"
+        # VSIX path is relative to the repository root, so it is made absolute first.
+        # --oidc exchanges the job's OIDC token for a Marketplace credential that
+        # expires after 15 minutes, so no publishing token is stored
+        run: pnpm --filter git-id-switcher exec vsce publish --packagePath "${GITHUB_WORKSPACE}/${VSIX}" --oidc
 
   open-vsx:
     needs: build

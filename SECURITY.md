@@ -156,7 +156,6 @@ A rehearsal cannot pass as a release. It never runs on a tag, what it signs carr
 | ----------------- | -------------------------- | ----------------------------------------------------- | --------------------------------------- | -------- | --------------- |
 | `release-tagging` | RELEASE_TAGGER_CLIENT_ID   | Client ID of the `git-id-switcher-release-tagger` App | auto-tag.yml                            | Never    | Low (public ID) |
 | `release-tagging` | RELEASE_TAGGER_PRIVATE_KEY | Private key of the release tagging App                | auto-tag.yml                            | Annual   | High            |
-| `production`      | VSCE_PAT                   | VS Code Marketplace publishing                        | publish.yml (`marketplace`)             | Annual   | High            |
 | `production`      | OVSX_PAT                   | Open VSX publishing and version removal (unpublish)   | publish.yml (`open-vsx`), unpublish.yml | Annual   | High            |
 | `production`      | CLOUDFLARE_API_TOKEN       | R2 documentation deployment                           | publish.yml (`docs`)                    | Annual   | High            |
 | `production`      | CLOUDFLARE_ACCOUNT_ID      | Cloudflare account identifier (public)                | publish.yml (`docs`)                    | Never    | Low (public ID) |
@@ -166,6 +165,8 @@ A rehearsal cannot pass as a release. It never runs on a tag, what it signs carr
 | `site-deploy`     | CLOUDFLARE_ACCOUNT_ID      | Cloudflare account identifier (public)                | deploy-site.yml                         | Never    | Low (public ID) |
 
 The two Cloudflare secrets hold the same values in `production` and `docs-deploy`. The `site-deploy` token is a separate token with Workers permissions only.
+
+VS Code Marketplace publishing stores no secret. It uses Marketplace Trusted Publishing: the `marketplace` job in `publish.yml` exchanges its GitHub Actions OIDC token for a Marketplace credential that expires after 15 minutes. The publisher's Trusted Publishing policy names this repository, the `publish.yml` workflow, and the `production` environment.
 
 `unpublish.yml` is started by hand, defaults to a dry run, and waits for the `production` approval, so it can only run on a release tag. It removes the requested versions from Open VSX when `PUBLISH_TO_OPENVSX` is `true`; versions on VS Code Marketplace are removed by hand, because `vsce unpublish` can only remove the whole extension.
 
@@ -207,22 +208,21 @@ Administrators cannot bypass the `production` environment's protection rules.
 
 ### Rotation Procedure
 
-1. **Generate a new credential** from the provider (Azure DevOps, Open VSX, Cloudflare, or the GitHub App's Key pairs)
+1. **Generate a new credential** from the provider (Open VSX, Cloudflare, SonarCloud, or the GitHub App's Key pairs)
 2. **Update the GitHub secret** in the environment (or repository) the secret belongs to
 3. **Verify workflow execution** by triggering a test run
 4. **Revoke the old credential** from the provider
 
 ### Provider Links
 
-| Secret                      | Provider     | Management URL                                                                 | Expiration    |
-| --------------------------- | ------------ | ------------------------------------------------------------------------------ | ------------- |
-| RELEASE_TAGGER_PRIVATE_KEY  | GitHub       | [GitHub Apps](https://github.com/settings/apps)                                | No expiration |
-| VSCE_PAT                    | Azure DevOps | [Azure DevOps Tokens](https://dev.azure.com/nullvariant/_usersSettings/tokens) | 2027-01-08    |
-| OVSX_PAT                    | Open VSX     | [Open VSX Tokens](https://open-vsx.org/user-settings/tokens)                   | No expiration |
-| CLOUDFLARE_API_TOKEN        | Cloudflare   | [Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens)        | No expiration |
-| CLOUDFLARE_API_TOKEN (site) | Cloudflare   | [Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens)        | 2027-11-26    |
-| SONAR_TOKEN                 | SonarCloud   | [SonarCloud Security](https://sonarcloud.io/account/security)                  | No expiration |
-| GitHub App Keys             | GitHub       | [GitHub Apps](https://github.com/settings/apps)                                | No expiration |
+| Secret                      | Provider   | Management URL                                                          | Expiration    |
+| --------------------------- | ---------- | ----------------------------------------------------------------------- | ------------- |
+| RELEASE_TAGGER_PRIVATE_KEY  | GitHub     | [GitHub Apps](https://github.com/settings/apps)                         | No expiration |
+| OVSX_PAT                    | Open VSX   | [Open VSX Tokens](https://open-vsx.org/user-settings/tokens)            | No expiration |
+| CLOUDFLARE_API_TOKEN        | Cloudflare | [Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens) | No expiration |
+| CLOUDFLARE_API_TOKEN (site) | Cloudflare | [Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens) | 2027-11-26    |
+| SONAR_TOKEN                 | SonarCloud | [SonarCloud Security](https://sonarcloud.io/account/security)           | No expiration |
+| GitHub App Keys             | GitHub     | [GitHub Apps](https://github.com/settings/apps)                         | No expiration |
 
 **Token Details**:
 
