@@ -1,0 +1,25 @@
+# Audit of every declared dependency for known vulnerabilities, by onsa's reusable workflow.
+# Authority: source code quality tooling standard.
+#
+# The reference below is onsa's full commit SHA, the same one as in secret-scan.yml, with the
+# version tag of that release in the trailing comment. The audit fails on a vulnerability of any
+# severity. The schedule finds the ones published after the last change; it runs on the default
+# branch only.
+
+name: Dependency Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "43 3 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dependency-audit:
+    uses: nullvariant/onsa/.github/workflows/dependency-audit.yml@61684720c599f0ee94449547eeee810bac0200c7 # v2.0.0
+    permissions:
+      contents: read

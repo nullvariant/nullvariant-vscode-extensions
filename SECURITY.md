@@ -65,7 +65,7 @@ This repository contains VS Code extensions with the following security measures
 - **Dependency Pinning**: GitHub Actions are pinned to commit SHAs
 - **Automated Security Scanning**: CodeQL analysis runs on every push
 - **Static Code Analysis**: [SonarCloud](https://sonarcloud.io/project/overview?id=nullvariant_nullvariant-vscode-extensions) runs on every push and PR (CI-based analysis)
-- **Daily Vulnerability Scans**: `pnpm audit` runs daily via scheduled workflow
+- **Vulnerability Scans**: [onsa](https://github.com/nullvariant/onsa) audits every locked dependency on every push to main and every pull request, and weekly (`dependency-audit.yml`)
 - **Fork Protection**: Sensitive workflows skip on fork repositories
 - **SAST (Snyk Code)**: [Snyk](https://snyk.io/) runs static analysis; test fixtures are excluded via `.snyk` policy
 - **License & Vulnerability Scanning**: [FOSSA](https://app.fossa.com/) runs license compliance, dependency quality, and security analysis on every commit (GitHub App integration)
